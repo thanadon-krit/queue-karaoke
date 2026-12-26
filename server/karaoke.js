@@ -22,11 +22,46 @@ export function karaokeQuery(query) {
   return `${cleaned} ${thai ? "คาราโอเกะ" : "karaoke"}`;
 }
 
+const wordSegmenter = new Intl.Segmenter(["th", "en"], { granularity: "word" });
+
+export function segmentWords(value) {
+  return [...wordSegmenter.segment(String(value || "").toLowerCase())]
+    .filter((part) => part.isWordLike)
+    .map((part) => part.segment)
+    .filter(Boolean);
+}
+
 export function queryTokens(query) {
   return cleanSearchQuery(query)
     .toLowerCase()
     .split(/[\s,./#!$%^&*;:{}=\-_`~()[\]【】「」『』|"'<>?]+/)
     .filter((token) => token.length >= 2);
+}
+
+function titleWords(title) {
+  return new Set(segmentWords(title));
+}
+
+function isWordChar(char, token) {
+  if (!char) return false;
+  if (/[\u0E00-\u0E7F]/.test(token)) return /[\u0E00-\u0E7F]/.test(char);
+  return /[a-z0-9]/i.test(char);
+}
+
+function tokenMatchesTitle(token, title) {
+  const hay = String(title || "").toLowerCase();
+  const needle = String(token || "").toLowerCase();
+  if (!needle) return false;
+  let from = 0;
+  while (from <= hay.length - needle.length) {
+    const index = hay.indexOf(needle, from);
+    if (index < 0) return false;
+    const before = hay[index - 1] || "";
+    const after = hay[index + needle.length] || "";
+    if (!isWordChar(before, needle) && !isWordChar(after, needle)) return true;
+    from = index + 1;
+  }
+  return false;
 }
 
 const NEWS_RE =
@@ -36,13 +71,16 @@ const MUSIC_RE = /เพลง|mv|official|karaoke|คาราโอเกะ|l
 
 export function songTokens(query) {
   const tokens = queryTokens(query);
-  return tokens.length ? [tokens[0]] : [];
+  if (!tokens.length) return [];
+  const latinSong = tokens.every((token) => /^[a-z0-9]+$/i.test(token));
+  if (latinSong) return tokens.filter((token) => token.length > 2);
+  return [tokens[0]];
 }
 
 export function titleHasSong(item, query) {
-  const title = String(item.title || "").toLowerCase();
+  const title = String(item.title || "");
   const tokens = songTokens(query);
-  return tokens.length > 0 && tokens.every((token) => title.includes(token));
+  return tokens.length > 0 && tokens.every((token) => tokenMatchesTitle(token, title));
 }
 
 export function isLongClip(item, maxDurationSec = 12 * 60) {
@@ -57,16 +95,16 @@ export function relevanceScore(item, query) {
   let score = 0;
   let titleHits = 0;
   for (const token of tokens) {
-    if (title.includes(token)) {
+    if (tokenMatchesTitle(token, item.title || "")) {
       titleHits += 1;
       score += 8;
-    } else if (author.includes(token)) {
+    } else if (tokenMatchesTitle(token, item.author || "") || author.includes(token)) {
       score += 1;
     }
   }
   if (title.includes(cleanSearchQuery(query).toLowerCase())) score += 6;
   if (titleHits === tokens.length) score += 10;
-  if (tokens[0] && title.includes(tokens[0])) score += 14;
+  if (titleHasSong(item, query)) score += 14;
   else score -= 16;
   if (NEWS_RE.test(item.title || "") || NEWS_RE.test(item.author || "")) score -= 22;
   if (MIX_RE.test(item.title || "")) score -= 12;
@@ -76,6 +114,7 @@ export function relevanceScore(item, query) {
   else if (duration > 8 * 60) score -= 8;
   else if (duration > 0 && duration < 70) score -= 5;
   if (isKaraokeTitle(item.title, item.author)) score += 1;
+  if (/official\s*karaoke|original\s*karaoke/i.test(item.title || "")) score += 4;
   return score;
 }
 
@@ -83,9 +122,14 @@ export function rankResults(results, query, { karaoke = false } = {}) {
   let filtered = karaoke
     ? results.filter((item) => isKaraokeTitle(item.title, item.author))
     : results.slice();
-  if (karaoke) {
-    const exact = filtered.filter((item) => titleHasSong(item, query));
-    if (exact.length >= 3) filtered = exact;
+  const matched = filtered.filter((item) => titleHasSong(item, query));
+  if (karaoke && matched.length) filtered = matched;
+  else if (!karaoke && matched.length >= 2) {
+    filtered = matched.filter((item) => {
+      const text = `${item.title || ""} ${item.author || ""}`;
+      return !NEWS_RE.test(text) && !/fancam/i.test(text);
+    });
+    if (!filtered.length) filtered = matched;
   }
   return filtered
     .map((item, index) => ({ item, index, score: relevanceScore(item, query) }))

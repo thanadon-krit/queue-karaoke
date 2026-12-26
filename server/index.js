@@ -44,7 +44,7 @@ import {
   startPlayback,
   updateSettings,
 } from "./rooms.js";
-import { searchVideos } from "./search.js";
+import { fetchVideoDuration, searchVideos } from "./search.js";
 import { extractVideoId, fetchVideoMeta, isYoutubeVideoId } from "./youtube.js";
 import { assertVideoId } from "./cache.js";
 
@@ -353,7 +353,8 @@ app.post("/api/rooms/:roomId/songs", async (req, res) => {
       return res.status(400).json({ error: "เลือกเพลงจากผลค้นหา หรือวางลิงก์ YouTube" });
     }
     const meta = await fetchVideoMeta(videoId);
-    meta.durationSec = Number(req.body?.durationSec) || 0;
+    const probed = await fetchVideoDuration(videoId);
+    meta.durationSec = probed || Number(req.body?.durationSec) || 0;
     if (meta.durationSec > MAX_DURATION_SEC) {
       return res.status(400).json({ error: "คลิปนี้ยาวเกิน 12 นาที เล่นและแยกเสียงในแอปไม่ได้" });
     }

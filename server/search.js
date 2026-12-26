@@ -8,6 +8,7 @@ import {
   queryTokens,
   rankResults,
   safeThumbnail,
+  titleHasSong,
 } from "./karaoke.js";
 import { MAX_DURATION_SEC } from "./config.js";
 import { extractVideoId } from "./youtube.js";
@@ -152,22 +153,57 @@ function mergeResults(groups) {
   return merged;
 }
 
+function matchedCount(results, query) {
+  return results.filter((item) => titleHasSong(item, query)).length;
+}
+
 export async function searchVideos(query, { karaoke = false } = {}) {
   const finalQuery = karaoke ? karaokeQuery(query) : query;
-  const primary = await searchOnce(finalQuery);
   const tokens = queryTokens(query);
-  const matchedFirst = primary.filter((item) =>
-    `${item.title} ${item.author}`.toLowerCase().includes(tokens[0] || ""),
-  );
-  let results = primary;
-  if (!karaoke && tokens.length > 1 && matchedFirst.length < 4) {
-    const extra = await searchOnce(tokens[0]);
-    results = mergeResults([extra, primary]);
+  const groups = [await searchOnce(finalQuery)];
+  let results = groups[0];
+
+  if (karaoke && matchedCount(rankResults(results, query, { karaoke: true }), query) < 3) {
+    if (tokens[0] && tokens[0] !== query) {
+      groups.push(await searchOnce(karaokeQuery(tokens[0])));
+    }
+    try {
+      groups.push(await searchWithYtDlp(finalQuery));
+      if (tokens[0]) groups.push(await searchWithYtDlp(karaokeQuery(tokens[0])));
+    } catch (error) {
+      console.error("ค้นหาสำรองด้วย yt-dlp ไม่สำเร็จ", error.message);
+    }
+    results = mergeResults(groups);
+  } else if (!karaoke && tokens.length > 1 && matchedCount(results, query) < 3) {
+    groups.push(await searchOnce(tokens[0]));
+    results = mergeResults(groups);
   }
+
   return rankResults(results, query, { karaoke })
     .slice(0, 18)
     .map((item) => ({
       ...item,
       tooLong: isLongClip(item, MAX_DURATION_SEC),
     }));
+}
+
+export async function fetchVideoDuration(videoId) {
+  try {
+    const results = await searchWithYoutubeJs(videoId);
+    const hit = results.find((item) => item.videoId === videoId);
+    if (hit?.durationSec) return hit.durationSec;
+  } catch {
+    // Try yt-dlp when search metadata is unavailable.
+  }
+  try {
+    const args = ["--skip-download", "--no-warnings", "--print", "duration"];
+    if (YTDLP_PROXY) args.unshift("--proxy", YTDLP_PROXY);
+    args.push("--", `https://www.youtube.com/watch?v=${videoId}`);
+    const stdout = await runYtDlp(args, 12000);
+    const duration = Math.round(Number(String(stdout).trim().split("\n").pop()));
+    if (duration > 0) return duration;
+  } catch {
+    // Duration stays unknown if both lookups fail.
+  }
+  return 0;
 }

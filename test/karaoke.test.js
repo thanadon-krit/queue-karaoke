@@ -6,6 +6,7 @@ import {
   parseDurationText,
   rankResults,
   safeThumbnail,
+  titleHasSong,
 } from "../server/karaoke.js";
 import { parseLrc, cleanTrackTitle, splitTitleArtist } from "../server/lyrics.js";
 import { isYoutubeVideoId } from "../server/youtube.js";
@@ -61,6 +62,14 @@ test("karaoke ranking keeps the searched song ahead of other songs", () => {
   );
   assert.equal(ranked[0].title.includes("พิง"), true);
   assert.equal(ranked.some((item) => item.title.includes("โต๊ะริม")), false);
+});
+
+test("song matching uses whole Thai words and full English titles", () => {
+  assert.equal(titleHasSong({ title: "นิราศเวียงพิงค์ คาราโอเกะ" }, "พิง"), false);
+  assert.equal(titleHasSong({ title: "ฌอห์ณ พิงกี้ ละคร" }, "พิง"), false);
+  assert.equal(titleHasSong({ title: "พิง - นนท์ ธนนท์ คาราโอเกะ" }, "พิง"), true);
+  assert.equal(titleHasSong({ title: "Backstreet Boys - Shape Of My Heart (Karaoke)" }, "shape of you"), false);
+  assert.equal(titleHasSong({ title: "Ed Sheeran - Shape Of You (Karaoke)" }, "shape of you"), true);
 });
 
 test("long compilations rank below a normal song", () => {
