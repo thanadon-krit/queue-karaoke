@@ -5,6 +5,7 @@ import {
   footerHtml,
   renderQueue,
   roomIdFromPath,
+  setThumb,
   storageKey,
 } from "./shared.js";
 
@@ -58,13 +59,16 @@ function applyState(state) {
   if (state.current) {
     $("#now-title").textContent = state.current.title;
     $("#now-meta").textContent = `จองโดย ${state.current.nickname}`;
+    setThumb($("#now-thumb"), state.current);
     $("#player-empty").hidden = true;
-    $("#player").style.visibility = "visible";
+    $("#player").classList.remove("player-hidden");
   } else {
+    const upcoming = state.queue[0] || null;
     $("#now-title").textContent = state.queue.length ? "พร้อมเล่นเพลงแรก" : "รอเพลงแรกในคิว";
-    $("#now-meta").textContent = "";
+    $("#now-meta").textContent = upcoming ? `คิวแรก · จองโดย ${upcoming.nickname}` : "";
+    setThumb($("#now-thumb"), upcoming);
     $("#player-empty").hidden = false;
-    $("#player").style.visibility = "hidden";
+    $("#player").classList.add("player-hidden");
     $("#player-empty").textContent = state.queue.length
       ? "กดเล่นเพื่อเริ่มเพลงแรก"
       : "ยังไม่มีเพลงที่กำลังเล่น";
@@ -182,7 +186,7 @@ $("#skip-btn").addEventListener("click", async () => {
 $("#manage-btn").addEventListener("click", () => {
   manageOpen = !manageOpen;
   $("#manage-panel").classList.toggle("open", manageOpen);
-  $("#manage-btn").textContent = manageOpen ? "ปิดหน้าจัดการ" : "จัดการห้อง";
+  $("#manage-btn span").textContent = manageOpen ? "ปิดหน้าจัดการ" : "จัดการห้อง";
   if (latestState) renderQueue($("#queue"), latestState.queue, { manage: manageOpen });
 });
 
@@ -225,9 +229,9 @@ $("#queue").addEventListener("click", async (event) => {
 $("#copy-btn").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(joinUrl);
-    $("#copy-btn").lastChild.textContent = " คัดลอกแล้ว";
+    $("#copy-btn span").textContent = "คัดลอกแล้ว";
     setTimeout(() => {
-      $("#copy-btn").lastChild.textContent = " คัดลอกลิงก์";
+      $("#copy-btn span").textContent = "คัดลอกลิงก์";
     }, 1600);
   } catch {
     prompt("คัดลอกลิงก์นี้", joinUrl);

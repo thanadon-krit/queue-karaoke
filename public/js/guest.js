@@ -5,6 +5,7 @@ import {
   footerHtml,
   renderQueue,
   roomIdFromPath,
+  setThumb,
   storageKey,
 } from "./shared.js";
 
@@ -32,9 +33,11 @@ function applyState(state) {
   if (state.current) {
     $("#now-title").textContent = state.current.title;
     $("#now-meta").textContent = `จองโดย ${state.current.nickname}`;
+    setThumb($("#now-thumb"), state.current);
   } else {
     $("#now-title").textContent = "ยังไม่มีเพลง";
     $("#now-meta").textContent = "";
+    setThumb($("#now-thumb"), null);
   }
 
   const notice = $("#guest-notice");

@@ -49,10 +49,31 @@ export function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+export function songThumb(song) {
+  if (song?.thumbnail) return song.thumbnail;
+  if (song?.videoId) return `https://i.ytimg.com/vi/${song.videoId}/hqdefault.jpg`;
+  return "";
+}
+
+export function setThumb(img, song) {
+  if (!img) return;
+  const src = songThumb(song);
+  if (!src) {
+    img.removeAttribute("src");
+    img.alt = "";
+    img.hidden = true;
+    img.classList.add("is-empty");
+    return;
+  }
+  img.hidden = false;
+  img.src = src;
+  img.alt = song.title || "";
+  img.classList.remove("is-empty");
+}
+
 export function renderQueue(list, queue, { manage = false } = {}) {
   if (!queue.length) {
     list.innerHTML = `<li class="empty">ยังไม่มีเพลงในคิว</li>`;
-    return;
     return;
   }
   list.innerHTML = queue
@@ -70,8 +91,10 @@ export function renderQueue(list, queue, { manage = false } = {}) {
             </button>
           </div>`
         : "";
+      const thumb = songThumb(song);
       return `<li>
         <div class="queue-index">${index + 1}</div>
+        <img class="queue-thumb" src="${escapeHtml(thumb)}" alt="" />
         <div>
           <p class="queue-title">${escapeHtml(song.title)}</p>
           <p class="queue-who">จองโดย ${escapeHtml(song.nickname)}</p>

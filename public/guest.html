@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#e4f0f7" />
     <title>เข้าห้อง · คิวร้อง</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -13,14 +14,19 @@
     />
     <link rel="stylesheet" href="/css/app.css" />
   </head>
-  <body>
+  <body class="guest-page">
     <div class="page">
       <header class="topbar">
-        <a class="brand" href="/">คิวร้อง</a>
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </span>
+          คิวร้อง
+        </a>
         <span class="topbar-meta" id="room-label">กำลังโหลดห้อง</span>
       </header>
       <main class="guest-wrap">
-        <section class="panel" id="join-panel">
+        <section class="join-card" id="join-panel">
           <h1>เข้าห้อง</h1>
           <p class="lead" id="join-lead">ใส่ชื่อเล่น เพื่อให้รู้ว่าเพลงไหนใครจอง</p>
           <form id="join-form" class="stack">
@@ -39,10 +45,13 @@
             <span id="limit-label"></span>
           </div>
           <p class="notice" id="guest-notice" hidden></p>
-          <div class="now-block">
-            <h2>กำลังเล่น</h2>
-            <p class="song-title" id="now-title">ยังไม่มีเพลง</p>
-            <p class="song-meta" id="now-meta"></p>
+          <div class="guest-now">
+            <img class="guest-thumb is-empty" id="now-thumb" alt="" hidden />
+            <div>
+              <h2>กำลังเล่น</h2>
+              <p class="song-title" id="now-title">ยังไม่มีเพลง</p>
+              <p class="song-meta" id="now-meta"></p>
+            </div>
           </div>
         </section>
 
@@ -51,6 +60,7 @@
           <p class="hint">เปิด YouTube ค้นชื่อเพลงแล้วเติมคำว่า คาราโอเกะ จากนั้นคัดลอกลิงก์มาวางที่นี่</p>
           <p class="youtube-row">
             <a class="youtube-link" id="youtube-search" href="https://www.youtube.com/results?search_query=%E0%B8%84%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B9%82%E0%B8%AD%E0%B9%80%E0%B8%81%E0%B8%B0" target="_blank" rel="noopener noreferrer">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 5h5v5"/><path d="M10 14L19 5"/><path d="M19 13v6H5V5h6"/></svg>
               เปิด YouTube เพื่อค้นเพลง
             </a>
           </p>
