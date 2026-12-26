@@ -71,6 +71,21 @@ export function setThumb(img, song) {
   img.classList.remove("is-empty");
 }
 
+export function mediaLabel(song) {
+  const status = song?.media?.status;
+  if (!status || status === "ready") {
+    if (song?.karaoke) return "คาราโอเกะ";
+    if (song?.media?.instrumental === "ready") return "สลับเสียงร้องได้";
+    if (song?.media?.instrumental === "working" || song?.media?.instrumental === "pending") {
+      return "กำลังเตรียมดนตรีล้วน";
+    }
+    return "";
+  }
+  if (status === "failed") return "เตรียมไม่สำเร็จ";
+  if (status === "downloading") return "กำลังเตรียมวิดีโอ";
+  return "รอเตรียมเพลง";
+}
+
 export function renderQueue(list, queue, { manage = false } = {}) {
   if (!queue.length) {
     list.innerHTML = `<li class="empty">ยังไม่มีเพลงในคิว</li>`;
@@ -97,7 +112,7 @@ export function renderQueue(list, queue, { manage = false } = {}) {
         <img class="queue-thumb" src="${escapeHtml(thumb)}" alt="" />
         <div>
           <p class="queue-title">${escapeHtml(song.title)}</p>
-          <p class="queue-who">จองโดย ${escapeHtml(song.nickname)}</p>
+          <p class="queue-who">จองโดย ${escapeHtml(song.nickname)}${mediaLabel(song) ? ` · ${escapeHtml(mediaLabel(song))}` : ""}</p>
         </div>
         ${actions}
       </li>`;
@@ -106,5 +121,5 @@ export function renderQueue(list, queue, { manage = false } = {}) {
 }
 
 export function footerHtml() {
-  return `แนวคิดจากโปรเจกต์ <a href="https://github.com/Tonwalter888/WaterMusic" rel="noopener noreferrer">WaterMusic</a> ของ Tonwalter888`;
+  return `แนวคิดจากโปรเจกต์ <a href="https://github.com/Tonwalter888/WaterMusic" rel="noopener noreferrer">WaterMusic</a> ของ Tonwalter888 · ค้นหาและดาวน์โหลดด้วย YouTube.js และ yt-dlp · แยกเสียงด้วย python-audio-separator · เนื้อเพลงจาก LRCLIB`;
 }

@@ -1,10 +1,28 @@
+import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import QRCode from "qrcode";
 import {
+  CACHE_DIR,
+  DATA_DIR,
+  HOST,
+  PORT,
+  PUBLIC_DIR,
+  ROOMS_FILE,
+  loadOwnerAccessCode,
+} from "./config.js";
+import { isKaraokeTitle, cleanSearchQuery } from "./karaoke.js";
+import {
+  enqueueMedia,
+  getMediaState,
+  onMediaChange,
+  readLyrics,
+  serveCachedFile,
+} from "./media.js";
+import {
+  activeVideoIds,
   addSong,
   createRoom,
   createStore,
@@ -19,25 +37,21 @@ import {
   requireGuest,
   requireHost,
   restoreStore,
+  roomsWithVideo,
   serializeStore,
   skipCurrent,
   startPlayback,
   updateSettings,
 } from "./rooms.js";
-import { extractVideoId, fetchVideoMeta } from "./youtube.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.join(__dirname, "..");
-const PUBLIC_DIR = path.join(ROOT, "public");
-const DATA_DIR = path.join(ROOT, "data");
-const DATA_FILE = path.join(DATA_DIR, "rooms.json");
-const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || "0.0.0.0";
+import { searchVideos } from "./search.js";
+import { extractVideoId, fetchVideoMeta, isYoutubeVideoId } from "./youtube.js";
+import { assertVideoId } from "./cache.js";
 
 const store = createStore();
 const listeners = new Map();
 const rateBuckets = new Map();
 let saveTimer = null;
+let ownerAccessCode = "";
 
 function clientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
@@ -74,6 +88,16 @@ function bearer(req) {
   return "";
 }
 
+function safeEqual(left, right) {
+  const a = Buffer.from(String(left || ""));
+  const b = Buffer.from(String(right || ""));
+  if (a.length !== b.length) {
+    timingSafeEqual(a, a);
+    return false;
+  }
+  return timingSafeEqual(a, b);
+}
+
 function sendError(res, error) {
   const status = error.status || 500;
   res.status(status).json({ error: error.message || "เกิดข้อผิดพลาด" });
@@ -84,8 +108,29 @@ function roomListeners(roomId) {
   return listeners.get(roomId);
 }
 
-function broadcast(room) {
-  const payload = `event: state\ndata: ${JSON.stringify(publicState(room))}\n\n`;
+async function attachMedia(song) {
+  if (!song) return null;
+  const media = await getMediaState(song.videoId);
+  return {
+    ...song,
+    media: {
+      status: media.status,
+      instrumental: media.instrumental,
+      lyrics: media.lyrics,
+      error: media.error || "",
+    },
+  };
+}
+
+async function enrichRoom(room) {
+  const state = publicState(room);
+  state.current = await attachMedia(state.current);
+  state.queue = await Promise.all(state.queue.map((song) => attachMedia(song)));
+  return state;
+}
+
+async function broadcast(room) {
+  const payload = `event: state\ndata: ${JSON.stringify(await enrichRoom(room))}\n\n`;
   for (const res of roomListeners(room.id)) {
     res.write(payload);
   }
@@ -93,7 +138,7 @@ function broadcast(room) {
 
 async function loadStore() {
   try {
-    const raw = await readFile(DATA_FILE, "utf8");
+    const raw = await readFile(ROOMS_FILE, "utf8");
     restoreStore(store, JSON.parse(raw));
   } catch (error) {
     if (error.code !== "ENOENT") {
@@ -108,7 +153,7 @@ function scheduleSave() {
     saveTimer = null;
     try {
       await mkdir(DATA_DIR, { recursive: true });
-      await writeFile(DATA_FILE, JSON.stringify(serializeStore(store)), "utf8");
+      await writeFile(ROOMS_FILE, JSON.stringify(serializeStore(store)), "utf8");
     } catch (error) {
       console.error("บันทึกข้อมูลห้องไม่สำเร็จ", error);
     }
@@ -127,6 +172,28 @@ function mutate(room, res, fn) {
   }
 }
 
+function requireMember(room, token) {
+  try {
+    requireHost(room, token);
+    return { role: "host" };
+  } catch {
+    return { role: "guest", guest: requireGuest(room, token) };
+  }
+}
+
+function prepareSong(meta) {
+  enqueueMedia(
+    meta.videoId,
+    {
+      title: meta.title,
+      author: meta.author,
+      durationSec: meta.durationSec,
+      karaoke: meta.karaoke,
+    },
+    () => activeVideoIds(store),
+  );
+}
+
 const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
@@ -138,11 +205,11 @@ app.use((req, res, next) => {
     "Content-Security-Policy",
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-eval' https://www.youtube.com https://s.ytimg.com",
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: https://i.ytimg.com https://img.youtube.com",
-      "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
+      "media-src 'self'",
       "connect-src 'self'",
     ].join("; "),
   );
@@ -154,8 +221,11 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.post("/api/rooms", (req, res) => {
-  if (!rateLimit(`create:${clientIp(req)}`, 12, 10 * 60 * 1000)) {
+  if (!rateLimit(`create:${clientIp(req)}`, 8, 10 * 60 * 1000)) {
     return res.status(429).json({ error: "สร้างห้องบ่อยเกินไป กรุณารอสักครู่" });
+  }
+  if (!safeEqual(req.body?.accessCode, ownerAccessCode)) {
+    return res.status(403).json({ error: "รหัสเจ้าของไม่ถูกต้อง" });
   }
   try {
     const room = createRoom(store, req.body?.name);
@@ -169,16 +239,16 @@ app.post("/api/rooms", (req, res) => {
   }
 });
 
-app.get("/api/rooms/:roomId", (req, res) => {
+app.get("/api/rooms/:roomId", async (req, res) => {
   try {
     const room = getRoom(store, req.params.roomId);
-    res.json({ room: publicState(room) });
+    res.json({ room: await enrichRoom(room) });
   } catch (error) {
     sendError(res, error);
   }
 });
 
-app.post("/api/rooms/:roomId/join", (req, res) => {
+app.post("/api/rooms/:roomId/join", async (req, res) => {
   if (!rateLimit(`join:${clientIp(req)}`, 30, 10 * 60 * 1000)) {
     return res.status(429).json({ error: "เข้าห้องบ่อยเกินไป กรุณารอสักครู่" });
   }
@@ -186,18 +256,18 @@ app.post("/api/rooms/:roomId/join", (req, res) => {
     const room = getRoom(store, req.params.roomId);
     const guest = joinRoom(room, req.body?.nickname);
     scheduleSave();
-    broadcast(room);
+    await broadcast(room);
     res.status(201).json({
       guest: { id: guest.id, nickname: guest.nickname },
       guestToken: guest.token,
-      room: publicState(room),
+      room: await enrichRoom(room),
     });
   } catch (error) {
     sendError(res, error);
   }
 });
 
-app.get("/api/rooms/:roomId/events", (req, res) => {
+app.get("/api/rooms/:roomId/events", async (req, res) => {
   try {
     const room = getRoom(store, req.params.roomId);
     res.writeHead(200, {
@@ -206,7 +276,7 @@ app.get("/api/rooms/:roomId/events", (req, res) => {
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
-    res.write(`event: state\ndata: ${JSON.stringify(publicState(room))}\n\n`);
+    res.write(`event: state\ndata: ${JSON.stringify(await enrichRoom(room))}\n\n`);
     const set = roomListeners(room.id);
     set.add(res);
     const heartbeat = setInterval(() => {
@@ -239,6 +309,32 @@ app.get("/api/rooms/:roomId/qr.svg", async (req, res) => {
   }
 });
 
+app.get("/api/rooms/:roomId/search", async (req, res) => {
+  if (!rateLimit(`search:${clientIp(req)}`, 40, 10 * 60 * 1000)) {
+    return res.status(429).json({ error: "ค้นหาบ่อยเกินไป กรุณารอสักครู่" });
+  }
+  try {
+    const room = getRoom(store, req.params.roomId);
+    requireMember(room, bearer(req));
+    const query = cleanSearchQuery(req.query.q);
+    if (query.length < 2) {
+      return res.status(400).json({ error: "พิมพ์ชื่อเพลงอย่างน้อย 2 ตัวอักษร" });
+    }
+    const karaoke = req.query.karaoke === "1" || req.query.karaoke === "true";
+    const results = await searchVideos(query, { karaoke });
+    res.json({
+      query,
+      karaoke,
+      results: results.map((item) => ({
+        ...item,
+        karaoke: isKaraokeTitle(item.title, item.author),
+      })),
+    });
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
 app.post("/api/rooms/:roomId/songs", async (req, res) => {
   if (!rateLimit(`add:${clientIp(req)}`, 40, 10 * 60 * 1000)) {
     return res.status(429).json({ error: "เพิ่มเพลงบ่อยเกินไป กรุณารอสักครู่" });
@@ -246,28 +342,34 @@ app.post("/api/rooms/:roomId/songs", async (req, res) => {
   try {
     const room = getRoom(store, req.params.roomId);
     const guest = requireGuest(room, bearer(req));
-    const videoId = extractVideoId(req.body?.url);
+    const videoId = extractVideoId(req.body?.videoId || req.body?.url);
     if (!videoId) {
-      return res.status(400).json({ error: "ลิงก์ YouTube ไม่ถูกต้อง" });
+      return res.status(400).json({ error: "เลือกเพลงจากผลค้นหา หรือวางลิงก์ YouTube" });
     }
     const meta = await fetchVideoMeta(videoId);
+    meta.durationSec = Number(req.body?.durationSec) || 0;
+    meta.karaoke = Boolean(req.body?.karaoke) || isKaraokeTitle(meta.title, meta.author);
+    if (typeof req.body?.title === "string" && req.body.title.trim()) {
+      meta.title = req.body.title.trim().slice(0, 200);
+    }
     const song = addSong(room, guest, meta);
+    prepareSong(meta);
     scheduleSave();
-    broadcast(room);
-    res.status(201).json({ song, room: publicState(room) });
+    await broadcast(room);
+    res.status(201).json({ song, room: await enrichRoom(room) });
   } catch (error) {
     sendError(res, error);
   }
 });
 
 function hostAction(handler) {
-  return (req, res) => {
+  return async (req, res) => {
     try {
       const room = getRoom(store, req.params.roomId);
       requireHost(room, bearer(req));
       const result = mutate(room, res, () => handler(room, req));
       if (result !== undefined || !res.headersSent) {
-        if (!res.headersSent) res.json({ room: publicState(room), result: result ?? null });
+        if (!res.headersSent) res.json({ room: await enrichRoom(room), result: result ?? null });
       }
     } catch (error) {
       sendError(res, error);
@@ -282,6 +384,42 @@ app.post("/api/rooms/:roomId/unplayable", hostAction((room, req) => markUnplayab
 app.post("/api/rooms/:roomId/settings", hostAction((room, req) => updateSettings(room, req.body || {})));
 app.post("/api/rooms/:roomId/queue/move", hostAction((room, req) => moveSong(room, req.body?.songId, req.body?.direction)));
 app.post("/api/rooms/:roomId/queue/remove", hostAction((room, req) => removeSong(room, req.body?.songId)));
+
+app.get("/api/media/:videoId/video", async (req, res) => {
+  if (!rateLimit(`media:${clientIp(req)}`, 120, 10 * 60 * 1000)) {
+    return res.status(429).json({ error: "เปิดไฟล์บ่อยเกินไป กรุณารอสักครู่" });
+  }
+  try {
+    const videoId = assertVideoId(req.params.videoId);
+    if (!activeVideoIds(store).has(videoId) && !(await getMediaState(videoId)).status) {
+      return res.status(404).json({ error: "ไม่พบไฟล์นี้" });
+    }
+    await serveCachedFile(req, res, videoId, "video");
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+app.get("/api/media/:videoId/instrumental", async (req, res) => {
+  if (!rateLimit(`media:${clientIp(req)}`, 120, 10 * 60 * 1000)) {
+    return res.status(429).json({ error: "เปิดไฟล์บ่อยเกินไป กรุณารอสักครู่" });
+  }
+  try {
+    const videoId = assertVideoId(req.params.videoId);
+    await serveCachedFile(req, res, videoId, "instrumental");
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+app.get("/api/media/:videoId/lyrics", async (req, res) => {
+  try {
+    const videoId = assertVideoId(req.params.videoId);
+    res.json(await readLyrics(videoId));
+  } catch (error) {
+    sendError(res, error);
+  }
+});
 
 app.get("/host/:roomId", (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, "host.html"));
@@ -300,6 +438,14 @@ app.use((req, res) => {
   res.status(404).sendFile(path.join(PUBLIC_DIR, "index.html"));
 });
 
+onMediaChange((videoId) => {
+  for (const room of roomsWithVideo(store, videoId)) {
+    broadcast(room);
+  }
+});
+
+ownerAccessCode = await loadOwnerAccessCode();
+await mkdir(CACHE_DIR, { recursive: true });
 await loadStore();
 setInterval(() => {
   pruneIdleRooms(store);
@@ -310,3 +456,5 @@ const server = createServer(app);
 server.listen(PORT, HOST, () => {
   console.log(`คิวร้อง พร้อมที่ http://${HOST}:${PORT}`);
 });
+
+export { isYoutubeVideoId };

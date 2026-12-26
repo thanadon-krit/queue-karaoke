@@ -35,6 +35,8 @@ function publicSong(song) {
     title: song.title,
     thumbnail: song.thumbnail,
     author: song.author,
+    durationSec: song.durationSec || 0,
+    karaoke: Boolean(song.karaoke),
     requestedBy: song.requestedBy,
     nickname: song.nickname,
     addedAt: song.addedAt,
@@ -179,6 +181,8 @@ export function addSong(room, guest, meta) {
     title: meta.title,
     thumbnail: meta.thumbnail,
     author: meta.author || "",
+    durationSec: Number(meta.durationSec) || 0,
+    karaoke: Boolean(meta.karaoke),
     requestedBy: guest.id,
     nickname: guest.nickname,
     addedAt: now(),
@@ -294,6 +298,21 @@ export function removeSong(room, songId) {
   return removed;
 }
 
+export function activeVideoIds(store) {
+  const ids = new Set();
+  for (const room of store.rooms.values()) {
+    if (room.current?.videoId) ids.add(room.current.videoId);
+    for (const song of room.queue) ids.add(song.videoId);
+  }
+  return ids;
+}
+
+export function roomsWithVideo(store, videoId) {
+  return [...store.rooms.values()].filter(
+    (room) => room.current?.videoId === videoId || room.queue.some((song) => song.videoId === videoId),
+  );
+}
+
 export function pruneIdleRooms(store, maxIdleMs = ROOM_IDLE_MS) {
   const cutoff = now() - maxIdleMs;
   for (const [id, room] of store.rooms) {
@@ -326,8 +345,20 @@ export function restoreStore(store, payload) {
       accepting: raw.accepting !== false,
       songLimit: Number.isInteger(raw.songLimit) ? raw.songLimit : 3,
       playbackStarted: Boolean(raw.playbackStarted),
-      current: raw.current || null,
-      queue: Array.isArray(raw.queue) ? raw.queue : [],
+      current: raw.current
+        ? {
+            ...raw.current,
+            durationSec: Number(raw.current.durationSec) || 0,
+            karaoke: Boolean(raw.current.karaoke),
+          }
+        : null,
+      queue: Array.isArray(raw.queue)
+        ? raw.queue.map((song) => ({
+            ...song,
+            durationSec: Number(song.durationSec) || 0,
+            karaoke: Boolean(song.karaoke),
+          }))
+        : [],
       guests,
       notice: raw.notice || "",
       createdAt: raw.createdAt || now(),

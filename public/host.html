@@ -28,7 +28,13 @@
       <main class="host-shell">
         <section class="stage">
           <div class="player-frame">
-            <div id="player" class="player-hidden"></div>
+            <video id="video" class="player-video" playsinline preload="auto"></video>
+            <audio id="instrumental" preload="auto"></audio>
+            <div class="lyrics-layer" id="lyrics-layer" hidden>
+              <p class="lyric-prev" id="lyric-prev"></p>
+              <p class="lyric-now" id="lyric-now"></p>
+              <p class="lyric-next" id="lyric-next"></p>
+            </div>
             <div class="player-empty" id="player-empty">ยังไม่มีเพลงที่กำลังเล่น</div>
           </div>
           <div class="now-playing">
@@ -38,11 +44,13 @@
               <p class="song-title" id="now-title">รอเพลงแรกในคิว</p>
               <p class="song-meta" id="now-meta"></p>
               <p class="notice" id="notice" hidden></p>
+              <p class="hint" id="media-status"></p>
               <div class="btn-row play-actions">
                 <button class="btn" id="play-btn" type="button">
                   <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                   เล่น
                 </button>
+                <button class="btn btn-secondary" id="vocal-btn" type="button" hidden>เปิดเสียงร้อง</button>
                 <button class="btn btn-secondary" id="skip-btn" type="button">
                   <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5v14l9-7-9-7zm10 0v14"/></svg>
                   ข้ามเพลง
@@ -93,8 +101,6 @@
       </main>
       <footer class="footer" id="footer"></footer>
     </div>
-    <script src="/js/youtube-ready.js"></script>
-    <script src="https://www.youtube.com/iframe_api"></script>
     <script type="module" src="/js/host.js"></script>
   </body>
 </html>

@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const PORT = 34567;
 const BASE = `http://127.0.0.1:${PORT}`;
+const ACCESS = "TESTCODE1";
 
 async function waitForHealth() {
   for (let i = 0; i < 40; i += 1) {
@@ -21,8 +25,15 @@ async function waitForHealth() {
 }
 
 test("host permissions and guest limits are enforced over HTTP", async (t) => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "kuerong-"));
   const child = spawn(process.execPath, ["server/index.js"], {
-    env: { ...process.env, PORT: String(PORT), HOST: "127.0.0.1" },
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      HOST: "127.0.0.1",
+      DATA_DIR: dataDir,
+      OWNER_ACCESS_CODE: ACCESS,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   t.after(() => {
@@ -30,10 +41,17 @@ test("host permissions and guest limits are enforced over HTTP", async (t) => {
   });
   await waitForHealth();
 
+  const denied = await fetch(`${BASE}/api/rooms`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "ห้องทดสอบ", accessCode: "wrong" }),
+  });
+  assert.equal(denied.status, 403);
+
   const created = await fetch(`${BASE}/api/rooms`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "ห้องทดสอบ" }),
+    body: JSON.stringify({ name: "ห้องทดสอบ", accessCode: ACCESS }),
   }).then((res) => res.json());
 
   const roomId = created.room.id;
@@ -54,6 +72,9 @@ test("host permissions and guest limits are enforced over HTTP", async (t) => {
     body: JSON.stringify({ songLimit: 1 }),
   });
   assert.equal(guestDenied.status, 403);
+
+  const searchDenied = await fetch(`${BASE}/api/rooms/${roomId}/search?q=ใจสั่งมา`);
+  assert.equal(searchDenied.status, 401);
 
   const limited = await fetch(`${BASE}/api/rooms/${roomId}/settings`, {
     method: "POST",
@@ -110,6 +131,9 @@ test("host permissions and guest limits are enforced over HTTP", async (t) => {
     body: JSON.stringify({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }),
   });
   assert.equal(blocked.status, 409);
+
+  const evil = await fetch(`${BASE}/api/media/../../etc/passwd/video`);
+  assert.equal(evil.status, 404);
 
   child.kill("SIGTERM");
   await once(child, "exit").catch(() => undefined);

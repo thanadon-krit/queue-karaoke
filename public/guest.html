@@ -56,23 +56,33 @@
         </section>
 
         <section class="panel" id="add-panel" hidden>
-          <h2>จองเพลง</h2>
-          <p class="hint">เปิด YouTube ค้นชื่อเพลงแล้วเติมคำว่า คาราโอเกะ จากนั้นคัดลอกลิงก์มาวางที่นี่</p>
-          <p class="youtube-row">
-            <a class="youtube-link" id="youtube-search" href="https://www.youtube.com/results?search_query=%E0%B8%84%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B9%82%E0%B8%AD%E0%B9%80%E0%B8%81%E0%B8%B0" target="_blank" rel="noopener noreferrer">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 5h5v5"/><path d="M10 14L19 5"/><path d="M19 13v6H5V5h6"/></svg>
-              เปิด YouTube เพื่อค้นเพลง
-            </a>
-          </p>
-          <form id="add-form" class="stack">
+          <h2>ค้นเพลง</h2>
+          <p class="hint">พิมพ์ชื่อเพลงได้ทั้งไทยและภาษาอื่น แล้วเลือกจากผลค้นหา</p>
+          <form id="search-form" class="stack">
             <div>
-              <label for="song-url">ลิงก์ YouTube</label>
-              <input id="song-url" name="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." required />
+              <label for="song-query">ชื่อเพลงหรือศิลปิน</label>
+              <input id="song-query" name="q" type="search" maxlength="80" autocomplete="off" placeholder="เช่น ใจสั่งมา" />
             </div>
-            <button class="btn" type="submit">เพิ่มเพลง</button>
-            <p id="add-error" class="error" hidden></p>
-            <p id="add-ok" class="hint" hidden></p>
+            <div class="filter-row" role="group" aria-label="ประเภทเพลง">
+              <button class="btn btn-secondary active" id="filter-all" type="button">ทุกเพลง</button>
+              <button class="btn btn-secondary" id="filter-karaoke" type="button">คาราโอเกะ</button>
+            </div>
+            <button class="btn" type="submit">ค้นหา</button>
+            <p id="search-error" class="error" hidden></p>
           </form>
+          <ul class="results" id="results"></ul>
+          <details class="paste-box">
+            <summary>หรือวางลิงก์ YouTube</summary>
+            <form id="add-form" class="stack">
+              <div>
+                <label for="song-url">ลิงก์ YouTube</label>
+                <input id="song-url" name="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." />
+              </div>
+              <button class="btn btn-secondary" type="submit">เพิ่มจากลิงก์</button>
+            </form>
+          </details>
+          <p id="add-error" class="error" hidden></p>
+          <p id="add-ok" class="hint" hidden></p>
         </section>
 
         <section class="panel" id="queue-panel" hidden>
