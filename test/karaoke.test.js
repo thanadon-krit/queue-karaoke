@@ -72,6 +72,73 @@ test("song matching uses whole Thai words and full English titles", () => {
   assert.equal(titleHasSong({ title: "พิง - นนท์ ธนนท์ คาราโอเกะ" }, "พิง"), true);
   assert.equal(titleHasSong({ title: "Backstreet Boys - Shape Of My Heart (Karaoke)" }, "shape of you"), false);
   assert.equal(titleHasSong({ title: "Ed Sheeran - Shape Of You (Karaoke)" }, "shape of you"), true);
+  assert.equal(titleHasSong({ title: "นนท์ ธนนท์ - พิง" }, "พิง"), true);
+  assert.equal(titleHasSong({ title: "MEYOU - พิง (Cover)" }, "พิง"), true);
+  assert.equal(titleHasSong({ title: "ใจสั่งมาคาราโอเกะ เสก Loso" }, "ใจสั่งมา"), true);
+  assert.equal(titleHasSong({ title: "【OFFICIAL MV】“พิง” [เพลงจากละครกระเช้าสีดา] - นนท์ ธนนท์" }, "พิง"), true);
+});
+
+test("default results keep soundtrack songs, channel matches, and attached karaoke titles", () => {
+  const ping = splitRankedResults(
+    [
+      { title: "พิง - นนท์ ธนนท์", author: "LOVEiS", durationSec: 247 },
+      { title: "【OFFICIAL MV】“พิง” [เพลงจากละครกระเช้าสีดา] - นนท์ ธนนท์", author: "one31", durationSec: 266 },
+      { title: "นนท์ ธนนท์ - พิง", author: "NONT", durationSec: 250 },
+      { title: "ใบเฟิร์น พิมพ์ชนก ตกม้า!!", author: "News", durationSec: 99 },
+    ],
+    "พิง",
+  );
+  assert.equal(ping.results.some((item) => item.title.includes("เพลงจากละคร")), true);
+  assert.equal(ping.results.some((item) => item.title.startsWith("นนท์")), true);
+  assert.equal(ping.results.some((item) => item.title.includes("ตกม้า")), false);
+
+  const adele = splitRankedResults(
+    [
+      { title: "Adele - Hello (Official Music Video)", author: "Adele", durationSec: 295 },
+      { title: "Adele - Easy On Me (Official Lyric Video)", author: "Adele", durationSec: 224 },
+      { title: "Love In The Dark", author: "Adele", durationSec: 286 },
+      { title: "Set Fire to the Rain", author: "Adele", durationSec: 242 },
+    ],
+    "Adele",
+  );
+  assert.equal(adele.results.some((item) => item.title === "Love In The Dark"), true);
+  assert.equal(adele.results.some((item) => item.title === "Set Fire to the Rain"), true);
+
+  const bodyslam = splitRankedResults(
+    [
+      { title: "ความเชื่อ", author: "bodyslam", durationSec: 260 },
+      { title: "แสงสุดท้าย", author: "bodyslam", durationSec: 280 },
+      { title: "เสี้ยววินาที", author: "bodyslam", durationSec: 250 },
+      { title: "Bodyslam - ยาพิษ", author: "bodyslam", durationSec: 240 },
+    ],
+    "Bodyslam",
+  );
+  assert.equal(bodyslam.results.some((item) => item.title === "ความเชื่อ"), true);
+  assert.equal(bodyslam.results.some((item) => item.title === "แสงสุดท้าย"), true);
+
+  const palmy = splitRankedResults(
+    [
+      { title: "อยากร้องดังดัง - ปาล์มมี่【OFFICIAL MV】", author: "GMM", durationSec: 250 },
+      { title: "คิดมาก - ปาล์มมี่ (เนื้อเพลง)", author: "GMM", durationSec: 240 },
+      { title: "หลุมอากาศ - PALMY「Official MV」", author: "Genierock", durationSec: 230 },
+      { title: "ซ่อนกลิ่น - PALMY「Official MV」", author: "Genierock", durationSec: 245 },
+      { title: "ข่าวบันเทิงประจำวัน", author: "News", durationSec: 120 },
+    ],
+    "ปาล์มมี่",
+  );
+  assert.equal(palmy.results.some((item) => item.title.includes("PALMY")), true);
+  assert.equal(palmy.results.some((item) => item.title.includes("ข่าว")), false);
+
+  const jai = splitRankedResults(
+    [
+      { title: "ใจสั่งมาคาราโอเกะ เสก Loso", author: "Karaoke", durationSec: 230 },
+      { title: "ซมซาน - LOSO คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+    ],
+    "ใจสั่งมา",
+    { karaoke: true },
+  );
+  assert.equal(jai.results.some((item) => item.title.includes("ใจสั่งมาคาราโอเกะ")), true);
+  assert.equal(jai.results.some((item) => item.title.includes("ซมซาน")), false);
 });
 
 test("artist search keeps songs whose title puts the artist after the dash", () => {

@@ -48,6 +48,8 @@ function isWordChar(char, token) {
   return /[a-z0-9]/i.test(char);
 }
 
+const ATTACHED_SUFFIX_RE = /^(?:คาราโอเกะ|karaoke|เนื้อเพลง|lyrics?)/i;
+
 function tokenMatchesTitle(token, title) {
   const hay = String(title || "").toLowerCase();
   const needle = String(token || "").toLowerCase();
@@ -57,8 +59,10 @@ function tokenMatchesTitle(token, title) {
     const index = hay.indexOf(needle, from);
     if (index < 0) return false;
     const before = hay[index - 1] || "";
-    const after = hay[index + needle.length] || "";
-    if (!isWordChar(before, needle) && !isWordChar(after, needle)) return true;
+    const rest = hay.slice(index + needle.length);
+    const after = rest[0] || "";
+    const attachedSuffix = ATTACHED_SUFFIX_RE.test(rest);
+    if (!isWordChar(before, needle) && (!isWordChar(after, needle) || attachedSuffix)) return true;
     from = index + 1;
   }
   return false;
@@ -86,13 +90,33 @@ function songTitlePart(title) {
   return left;
 }
 
+function cleanedSongSegment(segment) {
+  return String(segment || "")
+    .split("//")[0]
+    .replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】|「[^」]*」|『[^』]*』/g, " ")
+    .replace(/karaoke|คาราโอเกะ|official|cover|lyrics?|เนื้อเพลง|instrumental|audio|\bmv\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function reversedTitleHasSong(title, tokens) {
+  const parts = String(title || "").split(/\s[-–—|]\s/);
+  if (parts.length < 2) return false;
+  return parts.slice(1).some((part) => {
+    const cleaned = cleanedSongSegment(part);
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    return words.length === tokens.length && tokens.every((token, index) => tokenMatchesTitle(token, words[index] || ""));
+  });
+}
+
 export function titleHasSong(item, query) {
   const title = String(item.title || "");
   const tokens = songTokens(query);
   if (!tokens.length) return false;
   const latin = tokens.every((token) => /^[a-z0-9]+$/i.test(token));
   const target = latin ? title : songTitlePart(title);
-  return tokens.every((token) => tokenMatchesTitle(token, target));
+  if (tokens.every((token) => tokenMatchesTitle(token, target))) return true;
+  return !latin && reversedTitleHasSong(title, tokens);
 }
 
 const ALIAS_STOP = new Set([
@@ -100,9 +124,15 @@ const ALIAS_STOP = new Set([
   "grammy", "records", "gmmtv", "genie", "record", "channel", "studio",
 ]);
 
+const KNOWN_ALIASES = new Map([
+  ["ปาล์มมี่", ["palmy"]],
+  ["palmy", ["ปาล์มมี่"]],
+]);
+
 export function aliasTokens(results, query) {
   const tokens = queryTokens(query);
-  if (!tokens.length || tokens.every((token) => /^[a-z0-9]+$/i.test(token))) return [];
+  const known = tokens.flatMap((token) => KNOWN_ALIASES.get(token) || []);
+  if (!tokens.length || tokens.every((token) => /^[a-z0-9]+$/i.test(token))) return known;
   const matched = results.filter((item) =>
     tokens.every((token) => tokenMatchesTitle(token, item.title || "") || tokenMatchesTitle(token, item.author || "")),
   );
@@ -120,7 +150,7 @@ export function aliasTokens(results, query) {
     for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
   }
   const aliases = [...counts.entries()].filter(([, count]) => count >= 2).map(([word]) => word);
-  if (aliases.length) return aliases;
+  if (aliases.length) return [...new Set([...known, ...aliases])];
   const poolCounts = new Map();
   for (const item of results) {
     const words = new Set(
@@ -128,7 +158,7 @@ export function aliasTokens(results, query) {
     );
     for (const word of words) poolCounts.set(word, (poolCounts.get(word) || 0) + 1);
   }
-  return [...poolCounts.entries()].filter(([, count]) => count >= 3).map(([word]) => word);
+  return [...new Set([...known, ...[...poolCounts.entries()].filter(([, count]) => count >= 3).map(([word]) => word)])];
 }
 
 export function queryCoverage(item, query, aliases = []) {
@@ -174,7 +204,7 @@ export function relevanceScore(item, query, aliases = []) {
   else if (titleHits === tokens.length) score += 10;
   if (titleHasSong(item, query)) score += 18;
   else if (coverage.hits === 0 && coverage.aliasHits === 0) score -= 40;
-  if (NEWS_RE.test(item.title || "") || NEWS_RE.test(item.author || "")) score -= 36;
+  if (isNewsResult(item)) score -= 36;
   if (MIX_RE.test(item.title || "")) score -= 12;
   if (MUSIC_RE.test(item.title || "")) score += 3;
   const duration = Number(item.durationSec) || 0;
@@ -199,9 +229,21 @@ export function rankResults(results, query, { karaoke = false } = {}) {
   return rankedPool(results, query, karaoke);
 }
 
+const SOUNDTRACK_RE = /เพลงจากละคร|เพลงประกอบ|เพลงละคร|\bost\b|soundtrack/i;
+
 function isNewsResult(item) {
   const text = `${item.title || ""} ${item.author || ""}`;
+  if (SOUNDTRACK_RE.test(text)) {
+    return /ข่าว|news|สัมภาษณ์|fancam|ตกม้า|แฟชั่น|fashion|interview|tiktok/i.test(text);
+  }
   return NEWS_RE.test(text) || /fancam/i.test(text);
+}
+
+function channelMatchesQuery(item, query) {
+  const aliases = queryTokens(query).flatMap((token) => KNOWN_ALIASES.get(token) || []);
+  const coverage = queryCoverage({ title: "", author: item.author || "" }, query, aliases);
+  const aliasNeed = Math.min(2, aliases.length);
+  return coverage.total > 0 && (coverage.hits === coverage.total || (aliasNeed > 0 && coverage.aliasHits >= aliasNeed));
 }
 
 function artistMatch(item, query, aliases) {
@@ -215,7 +257,11 @@ export function splitRankedResults(results, query, { karaoke = false } = {}) {
   const aliases = aliasTokens(allResults, query);
   const songMatches = allResults.filter((item) => titleHasSong(item, query));
   const artistMatches = allResults.filter((item) => artistMatch(item, query, aliases));
-  const artistSearch = artistMatches.length >= 3 && songMatches.length < 3 && artistMatches.length > songMatches.length;
+  const channelMatches = allResults.filter((item) => channelMatchesQuery(item, query) && !isNewsResult(item));
+  const artistSearch =
+    artistMatches.length >= 3 &&
+    artistMatches.length > songMatches.length &&
+    (songMatches.length < 3 || artistMatches.length >= songMatches.length + 3);
   let preferred = [];
   if (artistSearch) preferred = artistMatches;
   else if (karaoke && songMatches.length) preferred = songMatches;
@@ -223,6 +269,22 @@ export function splitRankedResults(results, query, { karaoke = false } = {}) {
     const music = songMatches.filter((item) => !isNewsResult(item));
     preferred = music.length ? music : songMatches;
   } else if (songMatches.length) preferred = songMatches;
+  const knownAliases = queryTokens(query).flatMap((token) => KNOWN_ALIASES.get(token) || []);
+  const aliasMatches = knownAliases.length
+    ? allResults.filter((item) => queryCoverage(item, query, knownAliases).aliasHits > 0 && !isNewsResult(item))
+    : [];
+  const extra = channelMatches.concat(aliasMatches);
+  if (extra.length) {
+    const seen = new Set(preferred.map((item) => item.videoId || item.title));
+    preferred = preferred.concat(extra.filter((item) => !seen.has(item.videoId || item.title)));
+    seen.clear();
+    preferred = preferred.filter((item) => {
+      const key = item.videoId || item.title;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
   const visible = preferred.length ? preferred : allResults;
   return {
     results: visible,
