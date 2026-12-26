@@ -97,6 +97,7 @@ export function titleHasSong(item, query) {
 
 const ALIAS_STOP = new Set([
   "karaoke", "official", "original", "version", "lyrics", "audio", "cover", "live", "video", "music", "piano",
+  "grammy", "records", "gmmtv", "genie", "record", "channel", "studio",
 ]);
 
 export function aliasTokens(results, query) {
@@ -118,7 +119,16 @@ export function aliasTokens(results, query) {
     );
     for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
   }
-  return [...counts.entries()].filter(([, count]) => count >= 2).map(([word]) => word);
+  const aliases = [...counts.entries()].filter(([, count]) => count >= 2).map(([word]) => word);
+  if (aliases.length) return aliases;
+  const poolCounts = new Map();
+  for (const item of results) {
+    const words = new Set(
+      segmentWords(`${item.title || ""} ${item.author || ""}`).filter((word) => /^[a-z]{4,}$/.test(word) && !ALIAS_STOP.has(word)),
+    );
+    for (const word of words) poolCounts.set(word, (poolCounts.get(word) || 0) + 1);
+  }
+  return [...poolCounts.entries()].filter(([, count]) => count >= 3).map(([word]) => word);
 }
 
 export function queryCoverage(item, query, aliases = []) {
@@ -189,21 +199,35 @@ export function rankResults(results, query, { karaoke = false } = {}) {
   return rankedPool(results, query, karaoke);
 }
 
+function isNewsResult(item) {
+  const text = `${item.title || ""} ${item.author || ""}`;
+  return NEWS_RE.test(text) || /fancam/i.test(text);
+}
+
+function artistMatch(item, query, aliases) {
+  const coverage = queryCoverage(item, query, aliases);
+  const aliasNeed = Math.min(2, aliases.length);
+  return coverage.total > 0 && (coverage.hits === coverage.total || (aliasNeed > 0 && coverage.aliasHits >= aliasNeed));
+}
+
 export function splitRankedResults(results, query, { karaoke = false } = {}) {
   const allResults = rankResults(results, query, { karaoke });
   const aliases = aliasTokens(allResults, query);
-  const songHits = allResults.filter((item) => titleHasSong(item, query)).length;
-  const fullHits = allResults.filter((item) => {
-    const coverage = queryCoverage(item, query, aliases);
-    return coverage.total > 0 && (coverage.hits === coverage.total || coverage.aliasHits >= 2);
-  }).length;
-  const artistSearch = fullHits >= 3 && fullHits > songHits;
-  const preferred = artistSearch ? allResults : allResults.filter((item) => isRelevantResult(item, query, aliases));
-  const resultsPreferred = preferred.length >= 3 ? preferred : allResults;
+  const songMatches = allResults.filter((item) => titleHasSong(item, query));
+  const artistMatches = allResults.filter((item) => artistMatch(item, query, aliases));
+  const artistSearch = artistMatches.length >= 3 && songMatches.length < 3 && artistMatches.length > songMatches.length;
+  let preferred = [];
+  if (artistSearch) preferred = artistMatches;
+  else if (karaoke && songMatches.length) preferred = songMatches;
+  else if (!karaoke && songMatches.length >= 2) {
+    const music = songMatches.filter((item) => !isNewsResult(item));
+    preferred = music.length ? music : songMatches;
+  } else if (songMatches.length) preferred = songMatches;
+  const visible = preferred.length ? preferred : allResults;
   return {
-    results: resultsPreferred,
+    results: visible,
     allResults,
-    hiddenCount: Math.max(0, allResults.length - resultsPreferred.length),
+    hiddenCount: Math.max(0, allResults.length - visible.length),
   };
 }
 

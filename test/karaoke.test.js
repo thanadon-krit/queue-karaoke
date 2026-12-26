@@ -99,8 +99,8 @@ test("artist search keeps songs whose title puts the artist after the dash", () 
   assert.equal(romanized.findIndex((item) => item.title.includes("NONT TANONT")) < romanized.findIndex((item) => item.title.includes("Undo")), true);
 });
 
-test("song search ranks the song first and can reveal the rest", () => {
-  const split = splitRankedResults(
+test("song search keeps precise defaults and hides weaker results", () => {
+  const songs = splitRankedResults(
     [
       { title: "ใบเฟิร์น พิมพ์ชนก ตกม้า!!", author: "News", durationSec: 99 },
       { title: "พิง - นนท์ ธนนท์", author: "LOVEiS", durationSec: 247 },
@@ -109,9 +109,68 @@ test("song search ranks the song first and can reveal the rest", () => {
     ],
     "พิง พิมพ์ชนก",
   );
-  assert.match(split.results[0].title, /พิง/);
-  assert.equal(split.results[0].title.includes("ตกม้า"), false);
-  assert.equal(split.allResults.some((item) => item.title.includes("ตกม้า")), true);
+  assert.equal(songs.results.every((item) => /พิง/.test(item.title)), true);
+  assert.equal(songs.results.some((item) => item.title.includes("ตกม้า")), false);
+  assert.equal(songs.allResults.some((item) => item.title.includes("ตกม้า")), true);
+  assert.equal(songs.hiddenCount > 0, true);
+
+  const karaoke = splitRankedResults(
+    [
+      { title: "พิง - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+      { title: "โต๊ะริม - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 243 },
+      { title: "จำนน - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 250 },
+      { title: "ผิงไฟ คาราโอเกะ", author: "Karaoke", durationSec: 230 },
+      { title: "ใจสั่งมา - LOSO คาราโอเกะ", author: "Karaoke", durationSec: 232 },
+      { title: "ซมซาน - LOSO คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+      { title: "Ed Sheeran - Shape Of You (Karaoke)", author: "Karaoke", durationSec: 240 },
+      { title: "Backstreet Boys - Shape Of My Heart (Karaoke)", author: "Karaoke", durationSec: 250 },
+    ],
+    "พิง",
+    { karaoke: true },
+  );
+  assert.deepEqual(karaoke.results.map((item) => item.title), ["พิง - นนท์ ธนนท์ คาราโอเกะ"]);
+  assert.equal(karaoke.allResults.some((item) => item.title.includes("โต๊ะริม")), true);
+
+  const shape = splitRankedResults(
+    [
+      { title: "Ed Sheeran - Shape Of You (Karaoke)", author: "Karaoke", durationSec: 240 },
+      { title: "Backstreet Boys - Shape Of My Heart (Karaoke)", author: "Karaoke", durationSec: 250 },
+    ],
+    "shape of you",
+    { karaoke: true },
+  );
+  assert.equal(shape.results.some((item) => /shape of my heart/i.test(item.title)), false);
+  assert.equal(shape.allResults.some((item) => /shape of my heart/i.test(item.title)), true);
+
+  const jai = splitRankedResults(
+    [
+      { title: "ใจสั่งมา - LOSO คาราโอเกะ", author: "Karaoke", durationSec: 232 },
+      { title: "ซมซาน - LOSO คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+    ],
+    "ใจสั่งมา",
+    { karaoke: true },
+  );
+  assert.equal(jai.results.some((item) => item.title.includes("ซมซาน")), false);
+  assert.equal(jai.allResults.some((item) => item.title.includes("ซมซาน")), true);
+});
+
+test("artist search default keeps the artist anywhere in the title", () => {
+  const split = splitRankedResults(
+    [
+      { title: "พิง - นนท์ ธนนท์ NONT TANONT คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+      { title: "จำนน - นนท์ ธนนท์ NONT TANONT คาราโอเกะ", author: "Karaoke", durationSec: 250 },
+      { title: "โต๊ะริม คาราโอเกะ นนท์ ธนนท์", author: "Karaoke", durationSec: 243 },
+      { title: "[KARAOKE] ใจลอย - NONT TANONT", author: "SINGTHAI", durationSec: 248 },
+      { title: "คาราโอเกะ Undo - POP PONGKOOL", author: "GMM Karaoke", durationSec: 260 },
+    ],
+    "นนท์ ธนนท์",
+    { karaoke: true },
+  );
+  assert.equal(split.results.some((item) => item.title.includes("พิง")), true);
+  assert.equal(split.results.some((item) => item.title.includes("จำนน")), true);
+  assert.equal(split.results.some((item) => item.title.includes("NONT TANONT")), true);
+  assert.equal(split.results.some((item) => item.title.includes("Undo")), false);
+  assert.equal(split.allResults.some((item) => item.title.includes("Undo")), true);
 });
 
 test("long compilations rank below a normal song", () => {
