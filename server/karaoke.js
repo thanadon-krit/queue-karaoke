@@ -105,10 +105,16 @@ export function aliasTokens(results, query) {
   const matched = results.filter((item) =>
     tokens.every((token) => tokenMatchesTitle(token, item.title || "") || tokenMatchesTitle(token, item.author || "")),
   );
-  const counts = new Map();
+  const matchedWords = new Set();
   for (const item of matched) {
+    for (const word of segmentWords(`${item.title || ""} ${item.author || ""}`)) {
+      if (/^[a-z]{4,}$/.test(word) && !ALIAS_STOP.has(word)) matchedWords.add(word);
+    }
+  }
+  const counts = new Map();
+  for (const item of results) {
     const words = new Set(
-      segmentWords(`${item.title || ""} ${item.author || ""}`).filter((word) => /^[a-z]{4,}$/.test(word) && !ALIAS_STOP.has(word)),
+      segmentWords(`${item.title || ""} ${item.author || ""}`).filter((word) => matchedWords.has(word)),
     );
     for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
   }
