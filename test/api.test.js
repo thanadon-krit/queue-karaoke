@@ -176,6 +176,13 @@ test("host permissions and guest limits are enforced over HTTP", async (t) => {
   }
   assert.equal(lastStatus, 429);
 
+  const createdAfterFailures = await fetch(`${BASE}/api/rooms`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "ห้องหลังใส่รหัสผิด", accessCode: ACCESS }),
+  });
+  assert.equal(createdAfterFailures.status, 201);
+
   child.kill("SIGTERM");
   await once(child, "exit").catch(() => undefined);
 });

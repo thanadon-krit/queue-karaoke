@@ -85,8 +85,9 @@ function renderResults(results) {
         <div>
           <p class="queue-title">${escapeHtml(item.title)}</p>
           <p class="queue-who">${escapeHtml(item.author || "YouTube")}${item.durationSec ? ` · ${Math.floor(item.durationSec / 60)}:${String(item.durationSec % 60).padStart(2, "0")}` : ""}${item.karaoke ? " · คาราโอเกะ" : ""}</p>
+          ${item.tooLong ? `<p class="error">คลิปนี้ยาวเกิน 12 นาที เล่นและแยกเสียงในแอปไม่ได้</p>` : ""}
         </div>
-        <button class="btn" type="button" data-add="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-karaoke="${item.karaoke ? "1" : "0"}">เพิ่ม</button>
+        <button class="btn" type="button" data-add="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" ${item.tooLong ? "disabled" : ""}>เพิ่ม</button>
       </li>`,
     )
     .join("");
@@ -181,7 +182,7 @@ $("#search-form").addEventListener("submit", async (event) => {
 
 $("#results").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-add]");
-  if (!button) return;
+  if (!button || button.disabled) return;
   button.disabled = true;
   await addSong({
     videoId: button.dataset.add,

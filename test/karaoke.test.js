@@ -40,12 +40,38 @@ test("karaoke ranking drops official music videos", () => {
 test("search ranking prefers titles that contain the query", () => {
   const ranked = rankResults(
     [
-      { title: "ข่าวบันเทิงประจำวัน", author: "News" },
-      { title: "พิง - นนท์ ธนนท์", author: "LOVEiS" },
+      { title: "ใบเฟิร์น พิมพ์ชนก ตกม้า!!", author: "TH STARS NEWS LINE", durationSec: 99 },
+      { title: "พิง - นนท์ ธนนท์", author: "LOVEiS", durationSec: 247 },
     ],
     "พิง พิมพ์ชนก",
   );
   assert.equal(ranked[0].title, "พิง - นนท์ ธนนท์");
+});
+
+test("karaoke ranking keeps the searched song ahead of other songs", () => {
+  const ranked = rankResults(
+    [
+      { title: "โต๊ะริม - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 251 },
+      { title: "พิง - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+      { title: "พิง karaoke นนท์", author: "Karaoke", durationSec: 241 },
+      { title: "พิง คาราโอเกะ คีย์ผู้หญิง", author: "Karaoke", durationSec: 242 },
+    ],
+    "พิง",
+    { karaoke: true },
+  );
+  assert.equal(ranked[0].title.includes("พิง"), true);
+  assert.equal(ranked.some((item) => item.title.includes("โต๊ะริม")), false);
+});
+
+test("long compilations rank below a normal song", () => {
+  const ranked = rankResults(
+    [
+      { title: "ใจสั่งมา รวมเพลงยาว", author: "Mix", durationSec: 2345 },
+      { title: "ใจสั่งมา - LOSO", author: "LOSO", durationSec: 232 },
+    ],
+    "ใจสั่งมา",
+  );
+  assert.equal(ranked[0].durationSec, 232);
 });
 
 test("parses duration text and LRC timestamps", () => {

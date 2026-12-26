@@ -29,29 +29,64 @@ export function queryTokens(query) {
     .filter((token) => token.length >= 2);
 }
 
+const NEWS_RE =
+  /ข่าว|news|สัมภาษณ์|fancam|ตกม้า|แฟชั่น|fashion|ละคร|ดารา|interview|reaction|ไฮไลต์|ไฮไลท์|เบื้องหลัง|vlog|tiktok/i;
+const MIX_RE = /รวมเพลง|playlist|compilation|nonstop|เมดเล่ย์|medley|ยาวๆ|1\s*hour|ชั่วโมง|ทั้งอัลบั้ม/i;
+const MUSIC_RE = /เพลง|mv|official|karaoke|คาราโอเกะ|lyrics|เนื้อเพลง|audio|cover|live|ost/i;
+
+export function songTokens(query) {
+  const tokens = queryTokens(query);
+  return tokens.length ? [tokens[0]] : [];
+}
+
+export function titleHasSong(item, query) {
+  const title = String(item.title || "").toLowerCase();
+  const tokens = songTokens(query);
+  return tokens.length > 0 && tokens.every((token) => title.includes(token));
+}
+
+export function isLongClip(item, maxDurationSec = 12 * 60) {
+  return Number(item.durationSec) > maxDurationSec;
+}
+
 export function relevanceScore(item, query) {
-  const hay = `${item.title || ""} ${item.author || ""}`.toLowerCase();
+  const title = String(item.title || "").toLowerCase();
+  const author = String(item.author || "").toLowerCase();
   const tokens = queryTokens(query);
   if (!tokens.length) return 0;
   let score = 0;
-  let hits = 0;
+  let titleHits = 0;
   for (const token of tokens) {
-    if (hay.includes(token)) {
-      hits += 1;
-      score += 3;
+    if (title.includes(token)) {
+      titleHits += 1;
+      score += 8;
+    } else if (author.includes(token)) {
+      score += 1;
     }
   }
-  if (hay.includes(cleanSearchQuery(query).toLowerCase())) score += 4;
-  if (hits === tokens.length) score += 5;
-  if (tokens[0] && hay.includes(tokens[0])) score += 6;
+  if (title.includes(cleanSearchQuery(query).toLowerCase())) score += 6;
+  if (titleHits === tokens.length) score += 10;
+  if (tokens[0] && title.includes(tokens[0])) score += 14;
+  else score -= 16;
+  if (NEWS_RE.test(item.title || "") || NEWS_RE.test(item.author || "")) score -= 22;
+  if (MIX_RE.test(item.title || "")) score -= 12;
+  if (MUSIC_RE.test(item.title || "")) score += 3;
+  const duration = Number(item.durationSec) || 0;
+  if (duration > 12 * 60) score -= 28;
+  else if (duration > 8 * 60) score -= 8;
+  else if (duration > 0 && duration < 70) score -= 5;
   if (isKaraokeTitle(item.title, item.author)) score += 1;
   return score;
 }
 
 export function rankResults(results, query, { karaoke = false } = {}) {
-  const filtered = karaoke
+  let filtered = karaoke
     ? results.filter((item) => isKaraokeTitle(item.title, item.author))
     : results.slice();
+  if (karaoke) {
+    const exact = filtered.filter((item) => titleHasSong(item, query));
+    if (exact.length >= 3) filtered = exact;
+  }
   return filtered
     .map((item, index) => ({ item, index, score: relevanceScore(item, query) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)

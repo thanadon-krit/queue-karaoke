@@ -29,6 +29,7 @@ let lyricsSongId = null;
 let failedSongId = null;
 let advancingSongId = null;
 let playRetryTimer = null;
+let pendingSeek = 0;
 
 $("#join-url").textContent = joinUrl;
 $("#qr").src = `/api/rooms/${encodeURIComponent(roomId)}/qr.svg`;
@@ -214,9 +215,29 @@ function updatePlayButton(state) {
   $("#play-hint").hidden = true;
 }
 
+function positionKey(songId) {
+  return `kuerong:pos:${roomId}:${songId}`;
+}
+
+function savePosition() {
+  if (!currentSongId || !video.duration || video.ended) return;
+  sessionStorage.setItem(positionKey(currentSongId), String(video.currentTime || 0));
+}
+
+function restorePosition() {
+  if (!currentSongId) return;
+  const saved = Number(sessionStorage.getItem(positionKey(currentSongId)) || 0);
+  pendingSeek = saved > 1 ? saved : 0;
+  if (pendingSeek && video.readyState >= 1) {
+    video.currentTime = Math.min(pendingSeek, Math.max(0, (video.duration || pendingSeek) - 0.25));
+    pendingSeek = 0;
+  }
+}
+
 async function tryPlay() {
   if (!video.src) return false;
   try {
+    restorePosition();
     await video.play();
     if (vocalMode === "instrumental") applyVocalMode();
     if (latestState) updatePlayButton(latestState);
@@ -253,6 +274,7 @@ function syncPlayer(state) {
     currentSongId = state.current.id;
     vocalMode = "original";
     video.src = `/api/media/${encodeURIComponent(state.current.videoId)}/video`;
+    restorePosition();
     if (state.current.media?.instrumental === "ready") {
       instrumental.src = `/api/media/${encodeURIComponent(state.current.videoId)}/instrumental`;
     } else {
@@ -460,9 +482,13 @@ video.addEventListener("error", async () => {
   }
 });
 
+video.addEventListener("loadedmetadata", () => {
+  restorePosition();
+});
 video.addEventListener("timeupdate", () => {
   syncInstrumental();
   renderLyrics();
+  savePosition();
 });
 video.addEventListener("seeked", () => syncInstrumental(true));
 video.addEventListener("play", () => {

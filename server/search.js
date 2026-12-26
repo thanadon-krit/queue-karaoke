@@ -1,7 +1,15 @@
 import { spawn } from "node:child_process";
 import { Innertube } from "youtubei.js";
 import { YTDLP_BIN, YTDLP_PROXY } from "./config.js";
-import { karaokeQuery, parseDurationText, queryTokens, rankResults, safeThumbnail } from "./karaoke.js";
+import {
+  isLongClip,
+  karaokeQuery,
+  parseDurationText,
+  queryTokens,
+  rankResults,
+  safeThumbnail,
+} from "./karaoke.js";
+import { MAX_DURATION_SEC } from "./config.js";
 import { extractVideoId } from "./youtube.js";
 
 let innertubePromise = null;
@@ -156,5 +164,10 @@ export async function searchVideos(query, { karaoke = false } = {}) {
     const extra = await searchOnce(tokens[0]);
     results = mergeResults([extra, primary]);
   }
-  return rankResults(results, query, { karaoke }).slice(0, 18);
+  return rankResults(results, query, { karaoke })
+    .slice(0, 18)
+    .map((item) => ({
+      ...item,
+      tooLong: isLongClip(item, MAX_DURATION_SEC),
+    }));
 }

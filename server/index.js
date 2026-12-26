@@ -14,6 +14,7 @@ import {
   loadOwnerAccessCode,
 } from "./config.js";
 import { isKaraokeTitle, cleanSearchQuery } from "./karaoke.js";
+import { MAX_DURATION_SEC } from "./config.js";
 import {
   enqueueMedia,
   getMediaState,
@@ -223,14 +224,14 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.post("/api/rooms", (req, res) => {
-  if (!rateLimit(`create:${clientIp(req)}`, 8, 10 * 60 * 1000)) {
-    return res.status(429).json({ error: "สร้างห้องบ่อยเกินไป กรุณารอสักครู่" });
-  }
   if (!safeEqual(req.body?.accessCode, ownerAccessCode)) {
     if (!rateLimit(`create-fail:${clientIp(req)}`, 8, 10 * 60 * 1000)) {
       return res.status(429).json({ error: "ใส่รหัสเจ้าของผิดบ่อยเกินไป กรุณารอสักครู่" });
     }
     return res.status(403).json({ error: "รหัสเจ้าของไม่ถูกต้อง" });
+  }
+  if (!rateLimit(`create:${clientIp(req)}`, 8, 10 * 60 * 1000)) {
+    return res.status(429).json({ error: "สร้างห้องบ่อยเกินไป กรุณารอสักครู่" });
   }
   try {
     const room = createRoom(store, req.body?.name);
@@ -286,7 +287,7 @@ app.get("/api/rooms/:roomId/events", async (req, res) => {
     set.add(res);
     const heartbeat = setInterval(() => {
       res.write("event: ping\ndata: {}\n\n");
-    }, 20000);
+    }, 5000);
     req.on("close", () => {
       clearInterval(heartbeat);
       set.delete(res);
@@ -353,6 +354,9 @@ app.post("/api/rooms/:roomId/songs", async (req, res) => {
     }
     const meta = await fetchVideoMeta(videoId);
     meta.durationSec = Number(req.body?.durationSec) || 0;
+    if (meta.durationSec > MAX_DURATION_SEC) {
+      return res.status(400).json({ error: "คลิปนี้ยาวเกิน 12 นาที เล่นและแยกเสียงในแอปไม่ได้" });
+    }
     meta.karaoke = isKaraokeTitle(meta.title, meta.author);
     const song = addSong(room, guest, meta);
     prepareSong(meta);
