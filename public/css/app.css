@@ -701,6 +701,11 @@ a:focus-visible {
   padding: 0 12px;
 }
 
+#show-all-results {
+  width: 100%;
+  margin-top: 12px;
+}
+
 .paste-box {
   margin-top: 16px;
   color: var(--muted);

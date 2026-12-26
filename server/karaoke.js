@@ -95,6 +95,19 @@ export function titleHasSong(item, query) {
   return tokens.every((token) => tokenMatchesTitle(token, target));
 }
 
+export function queryCoverage(item, query) {
+  const tokens = queryTokens(query);
+  const hits = tokens.filter(
+    (token) => tokenMatchesTitle(token, item.title || "") || tokenMatchesTitle(token, item.author || ""),
+  ).length;
+  return { hits, total: tokens.length };
+}
+
+export function isRelevantResult(item, query) {
+  const coverage = queryCoverage(item, query);
+  return titleHasSong(item, query) || coverage.hits > 0;
+}
+
 export function isLongClip(item, maxDurationSec = 12 * 60) {
   return Number(item.durationSec) > maxDurationSec;
 }
@@ -114,11 +127,13 @@ export function relevanceScore(item, query) {
       score += 1;
     }
   }
+  const coverage = queryCoverage(item, query);
   if (title.includes(cleanSearchQuery(query).toLowerCase())) score += 6;
-  if (titleHits === tokens.length) score += 10;
-  if (titleHasSong(item, query)) score += 14;
-  else score -= 16;
-  if (NEWS_RE.test(item.title || "") || NEWS_RE.test(item.author || "")) score -= 22;
+  if (coverage.total && coverage.hits === coverage.total) score += 16;
+  else if (titleHits === tokens.length) score += 10;
+  if (titleHasSong(item, query)) score += 18;
+  else if (coverage.hits === 0) score -= 40;
+  if (NEWS_RE.test(item.title || "") || NEWS_RE.test(item.author || "")) score -= 36;
   if (MIX_RE.test(item.title || "")) score -= 12;
   if (MUSIC_RE.test(item.title || "")) score += 3;
   const duration = Number(item.durationSec) || 0;
@@ -130,23 +145,33 @@ export function relevanceScore(item, query) {
   return score;
 }
 
-export function rankResults(results, query, { karaoke = false } = {}) {
-  let filtered = karaoke
-    ? results.filter((item) => isKaraokeTitle(item.title, item.author))
-    : results.slice();
-  const matched = filtered.filter((item) => titleHasSong(item, query));
-  if (karaoke && matched.length) filtered = matched;
-  else if (!karaoke && matched.length >= 2) {
-    filtered = matched.filter((item) => {
-      const text = `${item.title || ""} ${item.author || ""}`;
-      return !NEWS_RE.test(text) && !/fancam/i.test(text);
-    });
-    if (!filtered.length) filtered = matched;
-  }
-  return filtered
+function rankedPool(results, query, karaoke) {
+  const pool = karaoke ? results.filter((item) => isKaraokeTitle(item.title, item.author)) : results.slice();
+  return pool
     .map((item, index) => ({ item, index, score: relevanceScore(item, query) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((entry) => entry.item);
+}
+
+export function rankResults(results, query, { karaoke = false } = {}) {
+  return rankedPool(results, query, karaoke);
+}
+
+export function splitRankedResults(results, query, { karaoke = false } = {}) {
+  const allResults = rankResults(results, query, { karaoke });
+  const songHits = allResults.filter((item) => titleHasSong(item, query)).length;
+  const fullHits = allResults.filter((item) => {
+    const coverage = queryCoverage(item, query);
+    return coverage.total > 0 && coverage.hits === coverage.total;
+  }).length;
+  const artistSearch = fullHits >= 3 && fullHits > songHits;
+  const preferred = artistSearch ? allResults : allResults.filter((item) => isRelevantResult(item, query));
+  const resultsPreferred = preferred.length >= 3 ? preferred : allResults;
+  return {
+    results: resultsPreferred,
+    allResults,
+    hiddenCount: Math.max(0, allResults.length - resultsPreferred.length),
+  };
 }
 
 export function parseDurationText(text) {

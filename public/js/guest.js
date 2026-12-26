@@ -19,6 +19,7 @@ let guestName = localStorage.getItem(storageKey("guest-name", roomId)) || "";
 let latestState = null;
 let karaokeOnly = false;
 let searching = false;
+let latestSearch = null;
 
 function showError(id, message) {
   const el = $(id);
@@ -72,8 +73,11 @@ async function loadRoom() {
   $("#join-lead").textContent = `ห้อง ${data.room.name} · ใส่ชื่อเล่น เพื่อให้รู้ว่าเพลงไหนใครจอง`;
 }
 
-function renderResults(results) {
+function renderResults(results, { hiddenCount = 0, showingAll = false } = {}) {
   const list = $("#results");
+  const more = $("#show-all-results");
+  more.hidden = showingAll || hiddenCount < 1;
+  more.textContent = hiddenCount > 0 ? `ดูผลทั้งหมด (${hiddenCount} รายการที่ซ่อน)` : "ดูผลทั้งหมด";
   if (!results.length) {
     list.innerHTML = `<li class="empty">ไม่พบเพลง ลองเปลี่ยนคำค้นหรือปิดตัวกรองคาราโอเกะ</li>`;
     return;
@@ -171,13 +175,19 @@ $("#search-form").addEventListener("submit", async (event) => {
       `/api/rooms/${roomId}/search?q=${encodeURIComponent(query)}&karaoke=${karaokeOnly ? "1" : "0"}`,
       { token: guestToken },
     );
-    renderResults(data.results || []);
+    latestSearch = data;
+    renderResults(data.results || [], { hiddenCount: data.hiddenCount || 0 });
   } catch (error) {
     showError("#search-error", error.message);
   } finally {
     searching = false;
     if (latestState) applyState(latestState);
   }
+});
+
+$("#show-all-results").addEventListener("click", () => {
+  if (!latestSearch) return;
+  renderResults(latestSearch.allResults || latestSearch.results || [], { showingAll: true });
 });
 
 $("#results").addEventListener("click", async (event) => {

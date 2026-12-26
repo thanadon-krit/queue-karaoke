@@ -6,6 +6,7 @@ import {
   parseDurationText,
   rankResults,
   safeThumbnail,
+  splitRankedResults,
   titleHasSong,
 } from "../server/karaoke.js";
 import { parseLrc, cleanTrackTitle, splitTitleArtist } from "../server/lyrics.js";
@@ -61,7 +62,7 @@ test("karaoke ranking keeps the searched song ahead of other songs", () => {
     { karaoke: true },
   );
   assert.equal(ranked[0].title.includes("พิง"), true);
-  assert.equal(ranked.some((item) => item.title.includes("โต๊ะริม")), false);
+  assert.equal(ranked.findIndex((item) => item.title.includes("โต๊ะริม")) > 0, true);
 });
 
 test("song matching uses whole Thai words and full English titles", () => {
@@ -71,6 +72,35 @@ test("song matching uses whole Thai words and full English titles", () => {
   assert.equal(titleHasSong({ title: "พิง - นนท์ ธนนท์ คาราโอเกะ" }, "พิง"), true);
   assert.equal(titleHasSong({ title: "Backstreet Boys - Shape Of My Heart (Karaoke)" }, "shape of you"), false);
   assert.equal(titleHasSong({ title: "Ed Sheeran - Shape Of You (Karaoke)" }, "shape of you"), true);
+});
+
+test("artist search keeps songs whose title puts the artist after the dash", () => {
+  const ranked = rankResults(
+    [
+      { title: "โต๊ะริม คาราโอเกะ นนท์ ธนนท์", author: "Karaoke", durationSec: 243 },
+      { title: "พิง - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+      { title: "จำนน - นนท์ ธนนท์ คาราโอเกะ", author: "Karaoke", durationSec: 250 },
+    ],
+    "นนท์ ธนนท์",
+    { karaoke: true },
+  );
+  assert.equal(ranked.some((item) => item.title.includes("พิง")), true);
+  assert.equal(ranked.some((item) => item.title.includes("จำนน")), true);
+});
+
+test("song search ranks the song first and can reveal the rest", () => {
+  const split = splitRankedResults(
+    [
+      { title: "ใบเฟิร์น พิมพ์ชนก ตกม้า!!", author: "News", durationSec: 99 },
+      { title: "พิง - นนท์ ธนนท์", author: "LOVEiS", durationSec: 247 },
+      { title: "พิง นนท์ live", author: "Channel", durationSec: 250 },
+      { title: "พิง คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+    ],
+    "พิง พิมพ์ชนก",
+  );
+  assert.match(split.results[0].title, /พิง/);
+  assert.equal(split.results[0].title.includes("ตกม้า"), false);
+  assert.equal(split.allResults.some((item) => item.title.includes("ตกม้า")), true);
 });
 
 test("long compilations rank below a normal song", () => {

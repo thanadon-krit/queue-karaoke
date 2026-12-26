@@ -327,14 +327,17 @@ app.get("/api/rooms/:roomId/search", async (req, res) => {
       return res.status(400).json({ error: "พิมพ์ชื่อเพลงอย่างน้อย 2 ตัวอักษร" });
     }
     const karaoke = req.query.karaoke === "1" || req.query.karaoke === "true";
-    const results = await searchVideos(query, { karaoke });
+    const found = await searchVideos(query, { karaoke });
+    const decorate = (item) => ({
+      ...item,
+      karaoke: isKaraokeTitle(item.title, item.author),
+    });
     res.json({
       query,
       karaoke,
-      results: results.map((item) => ({
-        ...item,
-        karaoke: isKaraokeTitle(item.title, item.author),
-      })),
+      results: found.results.map(decorate),
+      allResults: found.allResults.map(decorate),
+      hiddenCount: found.hiddenCount,
     });
   } catch (error) {
     sendError(res, error);

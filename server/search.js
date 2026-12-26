@@ -6,9 +6,9 @@ import {
   karaokeQuery,
   parseDurationText,
   queryTokens,
-  rankResults,
+  isRelevantResult,
   safeThumbnail,
-  titleHasSong,
+  splitRankedResults,
 } from "./karaoke.js";
 import { MAX_DURATION_SEC } from "./config.js";
 import { extractVideoId } from "./youtube.js";
@@ -154,7 +154,7 @@ function mergeResults(groups) {
 }
 
 function matchedCount(results, query) {
-  return results.filter((item) => titleHasSong(item, query)).length;
+  return results.filter((item) => isRelevantResult(item, query)).length;
 }
 
 export async function searchVideos(query, { karaoke = false } = {}) {
@@ -163,7 +163,7 @@ export async function searchVideos(query, { karaoke = false } = {}) {
   const groups = [await searchOnce(finalQuery)];
   let results = groups[0];
 
-  if (karaoke && matchedCount(rankResults(results, query, { karaoke: true }), query) < 3) {
+  if (karaoke && matchedCount(results, query) < 3) {
     if (tokens[0] && tokens[0] !== query) {
       groups.push(await searchOnce(karaokeQuery(tokens[0])));
     }
@@ -179,12 +179,16 @@ export async function searchVideos(query, { karaoke = false } = {}) {
     results = mergeResults(groups);
   }
 
-  return rankResults(results, query, { karaoke })
-    .slice(0, 18)
-    .map((item) => ({
-      ...item,
-      tooLong: isLongClip(item, MAX_DURATION_SEC),
-    }));
+  const ranked = splitRankedResults(results, query, { karaoke });
+  const decorate = (item) => ({
+    ...item,
+    tooLong: isLongClip(item, MAX_DURATION_SEC),
+  });
+  return {
+    results: ranked.results.slice(0, 18).map(decorate),
+    allResults: ranked.allResults.slice(0, 24).map(decorate),
+    hiddenCount: Math.max(0, ranked.allResults.length - Math.min(ranked.results.length, 18)),
+  };
 }
 
 export async function fetchVideoDuration(videoId) {
