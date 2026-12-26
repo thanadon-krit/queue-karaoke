@@ -95,24 +95,47 @@ export function titleHasSong(item, query) {
   return tokens.every((token) => tokenMatchesTitle(token, target));
 }
 
-export function queryCoverage(item, query) {
+const ALIAS_STOP = new Set([
+  "karaoke", "official", "original", "version", "lyrics", "audio", "cover", "live", "video", "music", "piano",
+]);
+
+export function aliasTokens(results, query) {
+  const tokens = queryTokens(query);
+  if (!tokens.length || tokens.every((token) => /^[a-z0-9]+$/i.test(token))) return [];
+  const matched = results.filter((item) =>
+    tokens.every((token) => tokenMatchesTitle(token, item.title || "") || tokenMatchesTitle(token, item.author || "")),
+  );
+  const counts = new Map();
+  for (const item of matched) {
+    const words = new Set(
+      segmentWords(`${item.title || ""} ${item.author || ""}`).filter((word) => /^[a-z]{4,}$/.test(word) && !ALIAS_STOP.has(word)),
+    );
+    for (const word of words) counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  return [...counts.entries()].filter(([, count]) => count >= 2).map(([word]) => word);
+}
+
+export function queryCoverage(item, query, aliases = []) {
   const tokens = queryTokens(query);
   const hits = tokens.filter(
     (token) => tokenMatchesTitle(token, item.title || "") || tokenMatchesTitle(token, item.author || ""),
   ).length;
-  return { hits, total: tokens.length };
+  const aliasHits = aliases.filter(
+    (token) => tokenMatchesTitle(token, item.title || "") || tokenMatchesTitle(token, item.author || ""),
+  ).length;
+  return { hits, total: tokens.length, aliasHits };
 }
 
-export function isRelevantResult(item, query) {
-  const coverage = queryCoverage(item, query);
-  return titleHasSong(item, query) || coverage.hits > 0;
+export function isRelevantResult(item, query, aliases = []) {
+  const coverage = queryCoverage(item, query, aliases);
+  return titleHasSong(item, query) || coverage.hits > 0 || coverage.aliasHits > 0;
 }
 
 export function isLongClip(item, maxDurationSec = 12 * 60) {
   return Number(item.durationSec) > maxDurationSec;
 }
 
-export function relevanceScore(item, query) {
+export function relevanceScore(item, query, aliases = []) {
   const title = String(item.title || "").toLowerCase();
   const author = String(item.author || "").toLowerCase();
   const tokens = queryTokens(query);
@@ -127,12 +150,14 @@ export function relevanceScore(item, query) {
       score += 1;
     }
   }
-  const coverage = queryCoverage(item, query);
+  const coverage = queryCoverage(item, query, aliases);
   if (title.includes(cleanSearchQuery(query).toLowerCase())) score += 6;
   if (coverage.total && coverage.hits === coverage.total) score += 16;
+  else if (coverage.aliasHits >= 2) score += 14;
+  else if (coverage.aliasHits === 1) score += 6;
   else if (titleHits === tokens.length) score += 10;
   if (titleHasSong(item, query)) score += 18;
-  else if (coverage.hits === 0) score -= 40;
+  else if (coverage.hits === 0 && coverage.aliasHits === 0) score -= 40;
   if (NEWS_RE.test(item.title || "") || NEWS_RE.test(item.author || "")) score -= 36;
   if (MIX_RE.test(item.title || "")) score -= 12;
   if (MUSIC_RE.test(item.title || "")) score += 3;
@@ -147,8 +172,9 @@ export function relevanceScore(item, query) {
 
 function rankedPool(results, query, karaoke) {
   const pool = karaoke ? results.filter((item) => isKaraokeTitle(item.title, item.author)) : results.slice();
+  const aliases = aliasTokens(pool, query);
   return pool
-    .map((item, index) => ({ item, index, score: relevanceScore(item, query) }))
+    .map((item, index) => ({ item, index, score: relevanceScore(item, query, aliases) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((entry) => entry.item);
 }
@@ -159,13 +185,14 @@ export function rankResults(results, query, { karaoke = false } = {}) {
 
 export function splitRankedResults(results, query, { karaoke = false } = {}) {
   const allResults = rankResults(results, query, { karaoke });
+  const aliases = aliasTokens(allResults, query);
   const songHits = allResults.filter((item) => titleHasSong(item, query)).length;
   const fullHits = allResults.filter((item) => {
-    const coverage = queryCoverage(item, query);
-    return coverage.total > 0 && coverage.hits === coverage.total;
+    const coverage = queryCoverage(item, query, aliases);
+    return coverage.total > 0 && (coverage.hits === coverage.total || coverage.aliasHits >= 2);
   }).length;
   const artistSearch = fullHits >= 3 && fullHits > songHits;
-  const preferred = artistSearch ? allResults : allResults.filter((item) => isRelevantResult(item, query));
+  const preferred = artistSearch ? allResults : allResults.filter((item) => isRelevantResult(item, query, aliases));
   const resultsPreferred = preferred.length >= 3 ? preferred : allResults;
   return {
     results: resultsPreferred,

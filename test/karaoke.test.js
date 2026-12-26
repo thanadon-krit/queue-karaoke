@@ -86,6 +86,17 @@ test("artist search keeps songs whose title puts the artist after the dash", () 
   );
   assert.equal(ranked.some((item) => item.title.includes("พิง")), true);
   assert.equal(ranked.some((item) => item.title.includes("จำนน")), true);
+  const romanized = rankResults(
+    [
+      { title: "คาราโอเกะ Undo - POP PONGKOOL", author: "GMM Karaoke", durationSec: 260 },
+      { title: "พิง - นนท์ ธนนท์ NONT TANONT คาราโอเกะ", author: "Karaoke", durationSec: 240 },
+      { title: "จำนน - นนท์ ธนนท์ NONT TANONT คาราโอเกะ", author: "Karaoke", durationSec: 250 },
+      { title: "[KARAOKE] ใจลอย - NONT TANONT", author: "SINGTHAI", durationSec: 248 },
+    ],
+    "นนท์ ธนนท์",
+    { karaoke: true },
+  );
+  assert.equal(romanized.findIndex((item) => item.title.includes("NONT TANONT")) < romanized.findIndex((item) => item.title.includes("Undo")), true);
 });
 
 test("song search ranks the song first and can reveal the rest", () => {
