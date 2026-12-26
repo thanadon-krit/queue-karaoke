@@ -1,0 +1,87 @@
+export function $(selector, root = document) {
+  return root.querySelector(selector);
+}
+
+export function roomIdFromPath() {
+  const parts = location.pathname.split("/").filter(Boolean);
+  return (parts[1] || "").toUpperCase();
+}
+
+export function storageKey(kind, roomId) {
+  return `kuerong:${kind}:${roomId}`;
+}
+
+export async function api(path, { method = "GET", token, body } = {}) {
+  const headers = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || "ทำรายการไม่สำเร็จ");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+export function connectRoom(roomId, onState) {
+  const source = new EventSource(`/api/rooms/${encodeURIComponent(roomId)}/events`);
+  source.addEventListener("state", (event) => {
+    try {
+      onState(JSON.parse(event.data));
+    } catch {
+      // Ignore malformed frames and wait for the next update.
+    }
+  });
+  return source;
+}
+
+export function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function renderQueue(list, queue, { manage = false } = {}) {
+  if (!queue.length) {
+    list.innerHTML = `<li class="empty">ยังไม่มีเพลงในคิว</li>`;
+    return;
+    return;
+  }
+  list.innerHTML = queue
+    .map((song, index) => {
+      const actions = manage
+        ? `<div class="queue-actions">
+            <button class="icon-btn" data-move="up" data-id="${song.id}" ${index === 0 ? "disabled" : ""} aria-label="เลื่อนขึ้น">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 14l6-6 6 6"/></svg>
+            </button>
+            <button class="icon-btn" data-move="down" data-id="${song.id}" ${index === queue.length - 1 ? "disabled" : ""} aria-label="เลื่อนลง">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 10l6 6 6-6"/></svg>
+            </button>
+            <button class="icon-btn" data-remove="${song.id}" aria-label="ลบออกจากคิว">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>`
+        : "";
+      return `<li>
+        <div class="queue-index">${index + 1}</div>
+        <div>
+          <p class="queue-title">${escapeHtml(song.title)}</p>
+          <p class="queue-who">จองโดย ${escapeHtml(song.nickname)}</p>
+        </div>
+        ${actions}
+      </li>`;
+    })
+    .join("");
+}
+
+export function footerHtml() {
+  return `แนวคิดจากโปรเจกต์ <a href="https://github.com/Tonwalter888/WaterMusic" rel="noopener noreferrer">WaterMusic</a> ของ Tonwalter888`;
+}

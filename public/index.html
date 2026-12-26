@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>คิวร้อง</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <a class="brand" href="/">คิวร้อง</a>
+        <span class="topbar-meta">ห้องคาราโอเกะออนไลน์</span>
+      </header>
+      <main class="wrap">
+        <section class="home-panel">
+          <h1>เปิดห้องใหม่</h1>
+          <p class="lead">ตั้งชื่อห้อง เปิดจอหลักบนทีวี แล้วให้เพื่อนสแกน QR เพื่อจองเพลง</p>
+          <ol class="steps">
+            <li>เปิดห้องบนคอมพิวเตอร์ที่ต่อทีวีและลำโพง</li>
+            <li>ให้เพื่อนสแกน QR ใส่ชื่อเล่น แล้ววางลิงก์ YouTube</li>
+            <li>กดเล่นหนึ่งครั้ง เพลงถัดไปจะเล่นต่อเอง</li>
+          </ol>
+          <form id="create-form" class="stack">
+            <div>
+              <label for="room-name">ชื่อห้อง</label>
+              <input id="room-name" name="name" type="text" maxlength="40" autocomplete="off" placeholder="เช่น ปีใหม่บ้านเพื่อน" required />
+            </div>
+            <button class="btn" type="submit">เปิดห้อง</button>
+            <p id="form-error" class="error" hidden></p>
+          </form>
+        </section>
+      </main>
+      <footer class="footer" id="footer"></footer>
+    </div>
+    <script type="module" src="/js/home.js"></script>
+  </body>
+</html>

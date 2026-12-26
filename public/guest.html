@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>เข้าห้อง · คิวร้อง</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <a class="brand" href="/">คิวร้อง</a>
+        <span class="topbar-meta" id="room-label">กำลังโหลดห้อง</span>
+      </header>
+      <main class="guest-wrap">
+        <section class="panel" id="join-panel">
+          <h1>เข้าห้อง</h1>
+          <p class="lead" id="join-lead">ใส่ชื่อเล่น เพื่อให้รู้ว่าเพลงไหนใครจอง</p>
+          <form id="join-form" class="stack">
+            <div>
+              <label for="nickname">ชื่อเล่น</label>
+              <input id="nickname" name="nickname" type="text" maxlength="24" autocomplete="nickname" required />
+            </div>
+            <button class="btn" type="submit">เข้าห้อง</button>
+            <p id="join-error" class="error" hidden></p>
+          </form>
+        </section>
+
+        <section class="panel" id="room-panel" hidden>
+          <div class="status-line">
+            <h2>สวัสดี <span id="guest-name"></span></h2>
+            <span id="limit-label"></span>
+          </div>
+          <p class="notice" id="guest-notice" hidden></p>
+          <div class="now-block">
+            <h2>กำลังเล่น</h2>
+            <p class="song-title" id="now-title">ยังไม่มีเพลง</p>
+            <p class="song-meta" id="now-meta"></p>
+          </div>
+        </section>
+
+        <section class="panel" id="add-panel" hidden>
+          <h2>จองเพลง</h2>
+          <p class="hint">เปิด YouTube ค้นชื่อเพลงแล้วเติมคำว่า คาราโอเกะ จากนั้นคัดลอกลิงก์มาวางที่นี่</p>
+          <p class="youtube-row">
+            <a class="youtube-link" id="youtube-search" href="https://www.youtube.com/results?search_query=%E0%B8%84%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B9%82%E0%B8%AD%E0%B9%80%E0%B8%81%E0%B8%B0" target="_blank" rel="noopener noreferrer">
+              เปิด YouTube เพื่อค้นเพลง
+            </a>
+          </p>
+          <form id="add-form" class="stack">
+            <div>
+              <label for="song-url">ลิงก์ YouTube</label>
+              <input id="song-url" name="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." required />
+            </div>
+            <button class="btn" type="submit">เพิ่มเพลง</button>
+            <p id="add-error" class="error" hidden></p>
+            <p id="add-ok" class="hint" hidden></p>
+          </form>
+        </section>
+
+        <section class="panel" id="queue-panel" hidden>
+          <div class="status-line">
+            <h2>คิวเพลง</h2>
+            <span id="queue-count">0 เพลง</span>
+          </div>
+          <ol class="queue" id="queue"></ol>
+        </section>
+      </main>
+      <footer class="footer" id="footer"></footer>
+    </div>
+    <script type="module" src="/js/guest.js"></script>
+  </body>
+</html>
