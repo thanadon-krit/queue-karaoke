@@ -5,6 +5,7 @@ import {
   footerHtml,
   escapeHtml,
   renderQueue,
+  safeImageUrl,
   roomIdFromPath,
   setThumb,
   storageKey,
@@ -80,7 +81,7 @@ function renderResults(results) {
   list.innerHTML = results
     .map(
       (item) => `<li>
-        <img src="${item.thumbnail}" alt="" />
+        <img src="${escapeHtml(safeImageUrl(item.thumbnail, item.videoId))}" alt="" />
         <div>
           <p class="queue-title">${escapeHtml(item.title)}</p>
           <p class="queue-who">${escapeHtml(item.author || "YouTube")}${item.durationSec ? ` · ${Math.floor(item.durationSec / 60)}:${String(item.durationSec % 60).padStart(2, "0")}` : ""}${item.karaoke ? " · คาราโอเกะ" : ""}</p>
@@ -186,7 +187,6 @@ $("#results").addEventListener("click", async (event) => {
     videoId: button.dataset.add,
     title: decodeURIComponent(button.dataset.title || ""),
     durationSec: Number(button.dataset.duration || 0),
-    karaoke: button.dataset.karaoke === "1",
   });
   button.disabled = latestState ? !latestState.accepting : false;
 });

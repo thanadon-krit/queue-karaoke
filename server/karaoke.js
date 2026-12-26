@@ -1,8 +1,12 @@
 const KARAOKE_RE =
-  /karaoke|คาราโอเกะ|คาราโอเกะ|instrumental|inst(?:rumental)?\.?|off[\s-]?vocal|minus[\s-]?one|no[\s-]?vocals?|backing[\s-]?track|ดนตรีล้วน|ไม่มีเสียงร้อง|ไม่มีนักร้อง/i;
+  /karaoke|คาราโอเกะ|คาร์ราโอเกะ|instrumental|\binst\b|off[\s-]?vocal|minus[\s-]?one|no[\s-]?vocals?|backing[\s-]?track|ดนตรีล้วน|ไม่มีเสียงร้อง|ไม่มีนักร้อง/i;
+const OFFICIAL_MV_RE = /official\s*(mv|video|music)|【\s*official|เนื้อเพลง|lyrics?\s*video/i;
 
 export function isKaraokeTitle(title, author = "") {
-  return KARAOKE_RE.test(`${title || ""} ${author || ""}`);
+  const name = String(title || "");
+  if (KARAOKE_RE.test(name)) return true;
+  if (OFFICIAL_MV_RE.test(name)) return false;
+  return KARAOKE_RE.test(String(author || ""));
 }
 
 export function cleanSearchQuery(value) {
@@ -18,6 +22,42 @@ export function karaokeQuery(query) {
   return `${cleaned} ${thai ? "คาราโอเกะ" : "karaoke"}`;
 }
 
+export function queryTokens(query) {
+  return cleanSearchQuery(query)
+    .toLowerCase()
+    .split(/[\s,./#!$%^&*;:{}=\-_`~()[\]【】「」『』|"'<>?]+/)
+    .filter((token) => token.length >= 2);
+}
+
+export function relevanceScore(item, query) {
+  const hay = `${item.title || ""} ${item.author || ""}`.toLowerCase();
+  const tokens = queryTokens(query);
+  if (!tokens.length) return 0;
+  let score = 0;
+  let hits = 0;
+  for (const token of tokens) {
+    if (hay.includes(token)) {
+      hits += 1;
+      score += 3;
+    }
+  }
+  if (hay.includes(cleanSearchQuery(query).toLowerCase())) score += 4;
+  if (hits === tokens.length) score += 5;
+  if (tokens[0] && hay.includes(tokens[0])) score += 6;
+  if (isKaraokeTitle(item.title, item.author)) score += 1;
+  return score;
+}
+
+export function rankResults(results, query, { karaoke = false } = {}) {
+  const filtered = karaoke
+    ? results.filter((item) => isKaraokeTitle(item.title, item.author))
+    : results.slice();
+  return filtered
+    .map((item, index) => ({ item, index, score: relevanceScore(item, query) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((entry) => entry.item);
+}
+
 export function parseDurationText(text) {
   if (typeof text === "number" && Number.isFinite(text)) return Math.round(text);
   if (typeof text !== "string" || !text.trim()) return 0;
@@ -31,4 +71,19 @@ export function formatDuration(seconds) {
   const mins = Math.floor(total / 60);
   const secs = total % 60;
   return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export function safeThumbnail(url, videoId) {
+  const fallback = videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : "";
+  if (typeof url !== "string" || !url) return fallback;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (parsed.protocol === "https:" && (host === "i.ytimg.com" || host === "img.youtube.com")) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall through to the known YouTube thumbnail host.
+  }
+  return fallback;
 }

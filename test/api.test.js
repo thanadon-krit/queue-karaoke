@@ -76,6 +76,26 @@ test("host permissions and guest limits are enforced over HTTP", async (t) => {
   const searchDenied = await fetch(`${BASE}/api/rooms/${roomId}/search?q=ใจสั่งมา`);
   assert.equal(searchDenied.status, 401);
 
+  const spoofGuest = await fetch(`${BASE}/api/rooms/${roomId}/join`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: "ทดสอบ" }),
+  }).then((res) => res.json());
+  const spoof = await fetch(`${BASE}/api/rooms/${roomId}/songs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${spoofGuest.guestToken}`,
+    },
+    body: JSON.stringify({
+      url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      karaoke: true,
+      title: "คาราโอเกะ ปลอม",
+    }),
+  }).then((res) => res.json());
+  assert.equal(spoof.song.karaoke, false);
+  assert.notEqual(spoof.song.title, "คาราโอเกะ ปลอม");
+
   const limited = await fetch(`${BASE}/api/rooms/${roomId}/settings`, {
     method: "POST",
     headers: {
@@ -134,6 +154,27 @@ test("host permissions and guest limits are enforced over HTTP", async (t) => {
 
   const evil = await fetch(`${BASE}/api/media/../../etc/passwd/video`);
   assert.equal(evil.status, 404);
+
+  const queryToken = await fetch(`${BASE}/api/rooms/${roomId}/settings?token=${hostToken}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ songLimit: 2 }),
+  });
+  assert.equal(queryToken.status, 403);
+
+  let lastStatus = 0;
+  for (let i = 0; i < 10; i += 1) {
+    const attempt = await fetch(`${BASE}/api/rooms`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": `203.0.113.${i + 1}`,
+      },
+      body: JSON.stringify({ name: "ห้องปลอม", accessCode: "wrong-code" }),
+    });
+    lastStatus = attempt.status;
+  }
+  assert.equal(lastStatus, 429);
 
   child.kill("SIGTERM");
   await once(child, "exit").catch(() => undefined);

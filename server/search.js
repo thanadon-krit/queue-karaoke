@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { Innertube } from "youtubei.js";
 import { YTDLP_BIN, YTDLP_PROXY } from "./config.js";
-import { karaokeQuery, parseDurationText } from "./karaoke.js";
+import { karaokeQuery, parseDurationText, queryTokens, rankResults, safeThumbnail } from "./karaoke.js";
 import { extractVideoId } from "./youtube.js";
 
 let innertubePromise = null;
@@ -36,7 +36,7 @@ function normalizeResult(item) {
     videoId,
     title: String(item.title || "วิดีโอ YouTube").slice(0, 200),
     author: String(item.author || "").slice(0, 120),
-    thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    thumbnail: safeThumbnail(item.thumbnail, videoId),
     durationSec,
     duration: item.duration || "",
   };
@@ -121,13 +121,40 @@ async function searchWithYtDlp(query) {
     .filter(Boolean);
 }
 
-export async function searchVideos(query, { karaoke = false } = {}) {
-  const finalQuery = karaoke ? karaokeQuery(query) : query;
+async function searchOnce(query) {
   try {
-    const results = await searchWithYoutubeJs(finalQuery);
+    const results = await searchWithYoutubeJs(query);
     if (results.length) return results;
   } catch (error) {
     console.error("ค้นหาด้วย YouTube.js ไม่สำเร็จ", error.message);
   }
-  return searchWithYtDlp(finalQuery);
+  return searchWithYtDlp(query);
+}
+
+function mergeResults(groups) {
+  const seen = new Set();
+  const merged = [];
+  for (const group of groups) {
+    for (const item of group) {
+      if (seen.has(item.videoId)) continue;
+      seen.add(item.videoId);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export async function searchVideos(query, { karaoke = false } = {}) {
+  const finalQuery = karaoke ? karaokeQuery(query) : query;
+  const primary = await searchOnce(finalQuery);
+  const tokens = queryTokens(query);
+  const matchedFirst = primary.filter((item) =>
+    `${item.title} ${item.author}`.toLowerCase().includes(tokens[0] || ""),
+  );
+  let results = primary;
+  if (!karaoke && tokens.length > 1 && matchedFirst.length < 4) {
+    const extra = await searchOnce(tokens[0]);
+    results = mergeResults([extra, primary]);
+  }
+  return rankResults(results, query, { karaoke }).slice(0, 18);
 }

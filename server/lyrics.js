@@ -26,22 +26,47 @@ export function parseLrc(lrc) {
 
 export function cleanTrackTitle(title) {
   return String(title || "")
-    .replace(/\[[^\]]*\]|\([^)]*\)/g, " ")
-    .replace(/karaoke|คาราโอเกะ|official|video|lyrics|เนื้อเพลง|original/gi, " ")
+    .replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】|「[^」]*」|『[^』]*』/g, " ")
+    .replace(/karaoke|คาราโอเกะ|official|video|lyrics|เนื้อเพลง|original|\bmv\b|\bhd\b|\b4k\b/gi, " ")
+    .replace(/[-–|]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function scoreHit(hit, duration) {
+export function splitTitleArtist(title) {
+  const cleaned = cleanTrackTitle(title);
+  const parts = String(title || "")
+    .replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】|「[^」]*」|『[^』]*』/g, " ")
+    .split(/\s+[-–|]\s+/)
+    .map((part) => cleanTrackTitle(part))
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return { track: parts[0], artist: parts[1], query: cleaned };
+  }
+  return { track: cleaned, artist: "", query: cleaned };
+}
+
+function usefulArtist(author) {
+  const value = String(author || "").trim();
+  if (!value) return "";
+  if (/karaoke|official|vevo|topic|records|grammy|channel/i.test(value)) return "";
+  return value;
+}
+
+function scoreHit(hit, duration, track, artist) {
   let score = 0;
   if (hit.syncedLyrics) score += 5;
   if (hit.plainLyrics) score += 1;
+  const hitTrack = String(hit.trackName || "").toLowerCase();
+  const hitArtist = String(hit.artistName || "").toLowerCase();
+  if (track && hitTrack.includes(track.toLowerCase())) score += 4;
+  if (artist && hitArtist.includes(artist.toLowerCase())) score += 2;
   if (duration && hit.duration) {
     const delta = Math.abs(Number(hit.duration) - duration);
     if (delta <= 2) score += 4;
     else if (delta <= 8) score += 2;
     else if (delta <= 20) score += 1;
-    else score -= 2;
+    else score -= 1;
   }
   if (hit.instrumental) score -= 3;
   return score;
@@ -68,17 +93,28 @@ async function lrclib(pathname) {
   }
 }
 
+async function searchLyrics(query, artist) {
+  const params = new URLSearchParams({ q: query });
+  if (artist) params.set("artist_name", artist);
+  const results = await lrclib(`/api/search?${params.toString()}`);
+  return Array.isArray(results) ? results : [];
+}
+
 export async function fetchLyrics({ title, author, duration }) {
-  const query = cleanTrackTitle(title) || title || "";
-  if (!query) {
+  const parsed = splitTitleArtist(title);
+  const artist = parsed.artist || usefulArtist(author);
+  if (!parsed.query) {
     return { status: "missing", synced: [], plain: "" };
   }
 
-  const params = new URLSearchParams({ q: query });
-  if (author) params.set("artist_name", author);
-  const results = await lrclib(`/api/search?${params.toString()}`);
-  const list = Array.isArray(results) ? results : [];
-  list.sort((a, b) => scoreHit(b, duration) - scoreHit(a, duration));
+  let list = await searchLyrics(parsed.query, artist);
+  if (!list.length && artist) list = await searchLyrics(parsed.query, "");
+  if (!list.length && parsed.track && parsed.track !== parsed.query) {
+    list = await searchLyrics(parsed.track, artist);
+  }
+  list.sort(
+    (a, b) => scoreHit(b, duration, parsed.track, artist) - scoreHit(a, duration, parsed.track, artist),
+  );
   const best = list[0];
   if (!best) {
     return { status: "missing", synced: [], plain: "" };

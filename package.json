@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node server/index.js",
+    "start:local": "node scripts/start-local.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js"
   },

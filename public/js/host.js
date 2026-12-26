@@ -27,6 +27,8 @@ let vocalMode = "original";
 let lyrics = { synced: [], plain: "", status: "missing" };
 let lyricsSongId = null;
 let failedSongId = null;
+let advancingSongId = null;
+let playRetryTimer = null;
 
 $("#join-url").textContent = joinUrl;
 $("#qr").src = `/api/rooms/${encodeURIComponent(roomId)}/qr.svg`;
@@ -177,8 +179,7 @@ function applyState(state) {
     loadLyrics(null);
   }
 
-  $("#play-btn").disabled = Boolean(state.playbackStarted && state.current);
-  $("#play-hint").hidden = Boolean(state.playbackStarted);
+  updatePlayButton(state);
   syncPlayer(state);
   if (
     state.playbackStarted &&
@@ -188,6 +189,52 @@ function applyState(state) {
     failedSongId = state.current.id;
     hostPost(`/api/rooms/${roomId}/unplayable`, { songId: state.current.id }).catch(() => undefined);
   }
+}
+
+function updatePlayButton(state) {
+  const button = $("#play-btn");
+  const ready = state.current?.media?.status === "ready";
+  const needsGesture = Boolean(state.playbackStarted && state.current && (!unlocked || video.paused));
+  if (!state.playbackStarted) {
+    button.disabled = !(state.current || state.queue.length);
+    button.lastChild.textContent = " เล่น";
+    $("#play-hint").hidden = false;
+    $("#play-hint").textContent = "กดเล่นหนึ่งครั้งเมื่อเพลงแรกพร้อม เพลงถัดไปจะเล่นต่อเอง";
+    return;
+  }
+  if (needsGesture) {
+    button.disabled = !ready;
+    button.lastChild.textContent = " เล่นต่อ";
+    $("#play-hint").hidden = false;
+    $("#play-hint").textContent = "กดเล่นต่อเพื่อให้เพลงเดินต่อบนจอนี้";
+    return;
+  }
+  button.disabled = true;
+  button.lastChild.textContent = " เล่น";
+  $("#play-hint").hidden = true;
+}
+
+async function tryPlay() {
+  if (!video.src) return false;
+  try {
+    await video.play();
+    if (vocalMode === "instrumental") applyVocalMode();
+    if (latestState) updatePlayButton(latestState);
+    return true;
+  } catch {
+    if (latestState) updatePlayButton(latestState);
+    return false;
+  }
+}
+
+function schedulePlayRetry() {
+  if (playRetryTimer) return;
+  playRetryTimer = setTimeout(() => {
+    playRetryTimer = null;
+    if (unlocked && latestState?.playbackStarted && video.paused && video.src) {
+      tryPlay();
+    }
+  }, 400);
 }
 
 function syncPlayer(state) {
@@ -213,13 +260,45 @@ function syncPlayer(state) {
     }
     applyVocalMode();
     if (state.playbackStarted && unlocked) {
-      video.play().catch(() => undefined);
+      tryPlay().then((ok) => {
+        if (!ok) schedulePlayRetry();
+      });
     }
   } else if (state.current.media?.instrumental === "ready" && !instrumental.src) {
     instrumental.src = `/api/media/${encodeURIComponent(state.current.videoId)}/instrumental`;
     updateVocalButton(state.current);
-  } else if (state.playbackStarted && unlocked && video.paused && video.src) {
-    video.play().catch(() => undefined);
+  } else if (state.playbackStarted && unlocked && video.paused && video.src && !video.ended) {
+    tryPlay().then((ok) => {
+      if (!ok) schedulePlayRetry();
+    });
+  }
+}
+
+async function refreshRoom() {
+  const data = await api(`/api/rooms/${roomId}`);
+  applyState(data.room);
+  return data.room;
+}
+
+async function advanceEnded(songId) {
+  if (!songId || advancingSongId === songId) return;
+  advancingSongId = songId;
+  instrumental.pause();
+  try {
+    const data = await hostPost(`/api/rooms/${roomId}/ended`, { songId });
+    applyState(data.room);
+  } catch (error) {
+    try {
+      const room = await refreshRoom();
+      if (room.current?.id === songId) {
+        const retry = await hostPost(`/api/rooms/${roomId}/ended`, { songId });
+        applyState(retry.room);
+      }
+    } catch (retryError) {
+      setNotice(retryError.message || error.message);
+    }
+  } finally {
+    if (advancingSongId === songId) advancingSongId = null;
   }
 }
 
@@ -241,19 +320,33 @@ if (!hostToken) {
     });
 }
 
-$("#play-btn").addEventListener("click", async () => {
+async function startOrResume() {
   unlocked = true;
   try {
-    const data = await hostPost(`/api/rooms/${roomId}/play`, {});
-    applyState(data.room);
-    if (data.room.current?.media?.status === "ready") {
-      currentSongId = data.room.current.id;
-      video.src = `/api/media/${encodeURIComponent(data.room.current.videoId)}/video`;
-      await video.play();
+    if (!latestState?.playbackStarted) {
+      const data = await hostPost(`/api/rooms/${roomId}/play`, {});
+      applyState(data.room);
+    } else if (latestState) {
+      applyState(latestState);
+    }
+    if (latestState?.current?.media?.status === "ready") {
+      if (currentSongId !== latestState.current.id || !video.src) {
+        currentSongId = latestState.current.id;
+        video.src = `/api/media/${encodeURIComponent(latestState.current.videoId)}/video`;
+      }
+      await tryPlay();
     }
   } catch (error) {
     setNotice(error.message);
   }
+}
+
+$("#play-btn").addEventListener("click", () => {
+  startOrResume();
+});
+
+video.addEventListener("click", () => {
+  if (video.paused) startOrResume();
 });
 
 $("#vocal-btn").addEventListener("click", () => {
@@ -265,7 +358,8 @@ $("#vocal-btn").addEventListener("click", () => {
 
 $("#skip-btn").addEventListener("click", async () => {
   try {
-    await hostPost(`/api/rooms/${roomId}/skip`, {});
+    const data = await hostPost(`/api/rooms/${roomId}/skip`, {});
+    applyState(data.room);
   } catch (error) {
     setNotice(error.message);
   }
@@ -326,15 +420,36 @@ $("#copy-btn").addEventListener("click", async () => {
   }
 });
 
-video.addEventListener("ended", async () => {
-  instrumental.pause();
+video.addEventListener("ended", () => {
   if (!latestState?.current) return;
-  try {
-    await hostPost(`/api/rooms/${roomId}/ended`, { songId: latestState.current.id });
-  } catch {
-    // The next state event will resync the player.
-  }
+  advanceEnded(latestState.current.id);
 });
+
+video.addEventListener("pause", () => {
+  instrumental.pause();
+  if (latestState) updatePlayButton(latestState);
+});
+
+video.addEventListener("play", () => {
+  if (latestState) updatePlayButton(latestState);
+});
+
+setInterval(() => {
+  if (!latestState?.current || !latestState.playbackStarted) return;
+  if (video.ended && advancingSongId !== latestState.current.id) {
+    advanceEnded(latestState.current.id);
+    return;
+  }
+  if (
+    unlocked &&
+    latestState.current.media?.status === "ready" &&
+    video.paused &&
+    !video.ended &&
+    video.src
+  ) {
+    tryPlay();
+  }
+}, 2000);
 
 video.addEventListener("error", async () => {
   if (!latestState?.current || latestState.current.media?.status !== "ready") return;
@@ -353,4 +468,3 @@ video.addEventListener("seeked", () => syncInstrumental(true));
 video.addEventListener("play", () => {
   if (vocalMode === "instrumental") applyVocalMode();
 });
-video.addEventListener("pause", () => instrumental.pause());

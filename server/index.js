@@ -53,10 +53,13 @@ const rateBuckets = new Map();
 let saveTimer = null;
 let ownerAccessCode = "";
 
+function trustProxyEnabled() {
+  return process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true";
+}
+
 function clientIp(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    return forwarded.split(",")[0].trim();
+  if (trustProxyEnabled()) {
+    return req.ip || req.socket.remoteAddress || "unknown";
   }
   return req.socket.remoteAddress || "unknown";
 }
@@ -84,7 +87,6 @@ function publicOrigin(req) {
 function bearer(req) {
   const header = req.headers.authorization || "";
   if (header.startsWith("Bearer ")) return header.slice(7).trim();
-  if (typeof req.query.token === "string") return req.query.token;
   return "";
 }
 
@@ -195,7 +197,7 @@ function prepareSong(meta) {
 }
 
 const app = express();
-app.set("trust proxy", 1);
+app.set("trust proxy", trustProxyEnabled() ? 1 : false);
 app.disable("x-powered-by");
 app.use(express.json({ limit: "16kb" }));
 app.use((req, res, next) => {
@@ -225,6 +227,9 @@ app.post("/api/rooms", (req, res) => {
     return res.status(429).json({ error: "สร้างห้องบ่อยเกินไป กรุณารอสักครู่" });
   }
   if (!safeEqual(req.body?.accessCode, ownerAccessCode)) {
+    if (!rateLimit(`create-fail:${clientIp(req)}`, 8, 10 * 60 * 1000)) {
+      return res.status(429).json({ error: "ใส่รหัสเจ้าของผิดบ่อยเกินไป กรุณารอสักครู่" });
+    }
     return res.status(403).json({ error: "รหัสเจ้าของไม่ถูกต้อง" });
   }
   try {
@@ -348,10 +353,7 @@ app.post("/api/rooms/:roomId/songs", async (req, res) => {
     }
     const meta = await fetchVideoMeta(videoId);
     meta.durationSec = Number(req.body?.durationSec) || 0;
-    meta.karaoke = Boolean(req.body?.karaoke) || isKaraokeTitle(meta.title, meta.author);
-    if (typeof req.body?.title === "string" && req.body.title.trim()) {
-      meta.title = req.body.title.trim().slice(0, 200);
-    }
+    meta.karaoke = isKaraokeTitle(meta.title, meta.author);
     const song = addSong(room, guest, meta);
     prepareSong(meta);
     scheduleSave();
@@ -386,7 +388,7 @@ app.post("/api/rooms/:roomId/queue/move", hostAction((room, req) => moveSong(roo
 app.post("/api/rooms/:roomId/queue/remove", hostAction((room, req) => removeSong(room, req.body?.songId)));
 
 app.get("/api/media/:videoId/video", async (req, res) => {
-  if (!rateLimit(`media:${clientIp(req)}`, 120, 10 * 60 * 1000)) {
+  if (!rateLimit(`media:${clientIp(req)}`, 4000, 10 * 60 * 1000)) {
     return res.status(429).json({ error: "เปิดไฟล์บ่อยเกินไป กรุณารอสักครู่" });
   }
   try {
@@ -401,7 +403,7 @@ app.get("/api/media/:videoId/video", async (req, res) => {
 });
 
 app.get("/api/media/:videoId/instrumental", async (req, res) => {
-  if (!rateLimit(`media:${clientIp(req)}`, 120, 10 * 60 * 1000)) {
+  if (!rateLimit(`media:${clientIp(req)}`, 4000, 10 * 60 * 1000)) {
     return res.status(429).json({ error: "เปิดไฟล์บ่อยเกินไป กรุณารอสักครู่" });
   }
   try {

@@ -11,15 +11,42 @@ export function storageKey(kind, roomId) {
   return `kuerong:${kind}:${roomId}`;
 }
 
-export async function api(path, { method = "GET", token, body } = {}) {
+export function safeImageUrl(url, videoId) {
+  const fallback = videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : "";
+  if (!url) return fallback;
+  try {
+    const parsed = new URL(url, location.origin);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (parsed.protocol === "https:" && (host === "i.ytimg.com" || host === "img.youtube.com")) {
+      return parsed.toString();
+    }
+  } catch {
+    // Use the known YouTube thumbnail when the source is not allowed.
+  }
+  return fallback;
+}
+
+export async function api(path, { method = "GET", token, body, timeoutMs = 12000 } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    const wrapped = new Error(error.name === "AbortError" ? "เซิร์ฟเวอร์ตอบช้าเกินไป" : "เชื่อมต่อไม่สำเร็จ");
+    wrapped.status = 0;
+    throw wrapped;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || "ทำรายการไม่สำเร็จ");
