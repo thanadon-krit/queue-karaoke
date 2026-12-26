@@ -67,6 +67,7 @@ test("karaoke ranking keeps the searched song ahead of other songs", () => {
 test("song matching uses whole Thai words and full English titles", () => {
   assert.equal(titleHasSong({ title: "นิราศเวียงพิงค์ คาราโอเกะ" }, "พิง"), false);
   assert.equal(titleHasSong({ title: "ฌอห์ณ พิงกี้ ละคร" }, "พิง"), false);
+  assert.equal(titleHasSong({ title: "เขียนถึงคนบนฟ้า - พิง ลำพระเพลิง คาราโอเกะ" }, "พิง"), false);
   assert.equal(titleHasSong({ title: "พิง - นนท์ ธนนท์ คาราโอเกะ" }, "พิง"), true);
   assert.equal(titleHasSong({ title: "Backstreet Boys - Shape Of My Heart (Karaoke)" }, "shape of you"), false);
   assert.equal(titleHasSong({ title: "Ed Sheeran - Shape Of You (Karaoke)" }, "shape of you"), true);

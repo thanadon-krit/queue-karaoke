@@ -77,10 +77,22 @@ export function songTokens(query) {
   return [tokens[0]];
 }
 
+function songTitlePart(title) {
+  const text = String(title || "");
+  const parts = text.split(/\s[-–—|]\s/);
+  if (parts.length < 2) return text;
+  const left = parts[0].replace(/karaoke|คาราโอเกะ|instrumental/gi, "").trim();
+  if (!left || /^(karaoke|คาราโอเกะ)$/i.test(parts[0].trim())) return text;
+  return left;
+}
+
 export function titleHasSong(item, query) {
   const title = String(item.title || "");
   const tokens = songTokens(query);
-  return tokens.length > 0 && tokens.every((token) => tokenMatchesTitle(token, title));
+  if (!tokens.length) return false;
+  const latin = tokens.every((token) => /^[a-z0-9]+$/i.test(token));
+  const target = latin ? title : songTitlePart(title);
+  return tokens.every((token) => tokenMatchesTitle(token, target));
 }
 
 export function isLongClip(item, maxDurationSec = 12 * 60) {
@@ -114,7 +126,7 @@ export function relevanceScore(item, query) {
   else if (duration > 8 * 60) score -= 8;
   else if (duration > 0 && duration < 70) score -= 5;
   if (isKaraokeTitle(item.title, item.author)) score += 1;
-  if (/official\s*karaoke|original\s*karaoke/i.test(item.title || "")) score += 4;
+  if (/official\s*karaoke|original\s*karaoke/i.test(item.title || "")) score += 12;
   return score;
 }
 
