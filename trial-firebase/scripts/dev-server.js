@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ import { handler as qrHandler } from "../netlify/functions/qr.js";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = path.join(root, "public");
 const port = Number(process.env.PORT || 4173);
+const csp = readFileSync(path.join(root, "netlify.toml"), "utf8").match(/Content-Security-Policy = "([^"]+)"/)?.[1] || "";
 
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -19,7 +21,12 @@ const types = {
 };
 
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, headers);
+  res.writeHead(status, {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    ...(csp ? { "Content-Security-Policy": csp } : {}),
+    ...headers,
+  });
   res.end(body);
 }
 

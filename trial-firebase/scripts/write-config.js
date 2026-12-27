@@ -5,7 +5,33 @@ import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dest = path.join(root, "public/js/firebase-config.js");
 
-const useEmulator = process.env.FIREBASE_USE_EMULATOR === "1" || !process.env.FIREBASE_API_KEY;
+const PRODUCTION_KEYS = [
+  "FIREBASE_API_KEY",
+  "FIREBASE_AUTH_DOMAIN",
+  "FIREBASE_DATABASE_URL",
+  "FIREBASE_PROJECT_ID",
+  "FIREBASE_APP_ID",
+];
+
+function missingProductionKeys() {
+  return PRODUCTION_KEYS.filter((key) => !String(process.env[key] || "").trim());
+}
+
+const useEmulator = process.env.FIREBASE_USE_EMULATOR === "1";
+const onNetlify = process.env.NETLIFY === "true";
+
+if (onNetlify && useEmulator) {
+  throw new Error("งาน build บน Netlify ห้ามใช้ค่าอีมูเลเตอร์ กรุณาตั้งค่า Firebase ของโปรเจกต์จริง");
+}
+
+if (!useEmulator) {
+  const missing = missingProductionKeys();
+  if (missing.length) {
+    throw new Error(
+      `งาน build จริงต้องตั้งค่า ${missing.join(", ")} ให้ครบ ถ้าจะรันในเครื่องด้วยอีมูเลเตอร์ ให้ตั้ง FIREBASE_USE_EMULATOR=1`,
+    );
+  }
+}
 
 const config = useEmulator
   ? {
@@ -24,14 +50,6 @@ const config = useEmulator
       appId: process.env.FIREBASE_APP_ID,
       useEmulator: false,
     };
-
-if (!useEmulator) {
-  for (const key of ["apiKey", "authDomain", "databaseURL", "projectId", "appId"]) {
-    if (!config[key]) {
-      throw new Error(`ต้องตั้งค่า ${key} ในตัวแปรแวดล้อมของ Netlify`);
-    }
-  }
-}
 
 const source = `export const firebaseConfig = ${JSON.stringify(config, null, 2)};\n`;
 await writeFile(dest, source, "utf8");

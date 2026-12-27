@@ -138,7 +138,7 @@ export async function addSong(roomId, meta) {
   };
   await set(ref(db, `rooms/${roomId}/guestSongs/${user.uid}/${slot}`), songId);
   await set(ref(db, `rooms/${roomId}/queue/${songId}`), song);
-  await update(ref(db, `rooms/${roomId}`), { updatedAt: now(), notice: "" });
+  await update(ref(db, `rooms/${roomId}`), { updatedAt: now() });
   return song;
 }
 

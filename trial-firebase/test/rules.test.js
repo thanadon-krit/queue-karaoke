@@ -92,6 +92,8 @@ test("owner can create a room and guests cannot take host controls", async () =>
     }),
   );
   await assertFails(set(ref(guest.database(), "rooms/ROOM01/guestSongs/guest-user/2"), "songid02"));
+  await assertFails(update(ref(guest.database(), "rooms/ROOM01"), { updatedAt: Date.now(), notice: "" }));
+  await assertSucceeds(set(ref(guest.database(), "rooms/ROOM01/updatedAt"), Date.now()));
   await assertFails(
     set(ref(guest.database(), "rooms/ROOM01/current"), {
       id: songId,

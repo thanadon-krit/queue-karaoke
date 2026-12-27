@@ -13,7 +13,8 @@
 
 1. สร้างโปรเจกต์ที่ [Firebase console](https://console.firebase.google.com) โดยไม่เปิดแผนที่ต้องผูกบัตร
 2. เปิด Authentication แล้วเปิดผู้ให้บริการ Anonymous
-3. สร้าง Realtime Database ในตำแหน่งที่ใกล้ผู้ใช้ แล้วเลือกโหมด locked
+3. สร้าง Realtime Database ในตำแหน่งที่ใกล้ผู้ใช้ แล้วเลือกโหมด locked  
+   ฐานในสหรัฐใช้ `https://DATABASE_NAME.firebaseio.com` ส่วนสิงคโปร์และยุโรปใช้ `https://DATABASE_NAME.asia-southeast1.firebasedatabase.app` หรือ `https://DATABASE_NAME.europe-west1.firebasedatabase.app` ใส่ค่า `databaseURL` ตามที่คอนโซลแสดง
 4. คัดลอกค่าเว็บแอปจาก Project settings ได้แก่ `apiKey`, `authDomain`, `databaseURL`, `projectId`, `appId`
 5. ในแท็บ Rules ของ Realtime Database วางเนื้อหาจาก [database.rules.json](./database.rules.json)
 6. ในแท็บ Data เพิ่มโหนด `private/ownerCode` เป็นข้อความรหัสเจ้าของที่ยาวพอ เช่น 12 ตัวอักษรขึ้นไป อย่าใส่รหัสนี้ในโค้ดหน้าเว็บ
