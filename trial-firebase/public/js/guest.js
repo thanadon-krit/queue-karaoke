@@ -11,6 +11,16 @@ import {
   extractVideoId,
 } from "./shared.js";
 import { addSong, ensureAuth, joinRoom, loadRoom, watchRoom, currentUid } from "./rooms.js";
+import {
+  isFavorite,
+  listFavorites,
+  listHistory,
+  recommendationSeeds,
+  rememberHistory,
+  removeFavorite,
+  removeHistory,
+  toggleFavorite,
+} from "./library.js";
 
 $("#footer").innerHTML = footerHtml();
 
@@ -20,6 +30,7 @@ let latestState = null;
 let searching = false;
 let lyricsSongId = null;
 let lyrics = { status: "missing", synced: [], plain: "" };
+let recommendationsLoaded = false;
 
 function showError(id, message) {
   const el = $(id);
@@ -81,7 +92,91 @@ function enterRoomUi() {
   $("#room-panel").hidden = false;
   $("#queue-panel").hidden = false;
   $("#add-panel").hidden = false;
+  $("#library-panel").hidden = false;
   $("#guest-name").textContent = guestName;
+  renderLibrary();
+  loadRecommendations();
+}
+
+function songFromButton(button) {
+  return {
+    videoId: button.dataset.add || button.dataset.fav || button.dataset.readd,
+    title: decodeURIComponent(button.dataset.title || ""),
+    durationSec: Number(button.dataset.duration || 0),
+    author: decodeURIComponent(button.dataset.author || ""),
+    thumbnail: decodeURIComponent(button.dataset.thumb || ""),
+    karaoke: true,
+  };
+}
+
+function renderSongList(list, songs, { empty, removable } = {}) {
+  if (!songs.length) {
+    list.innerHTML = `<li class="empty">${empty}</li>`;
+    return;
+  }
+  const taken = queuedVideoIds(latestState);
+  list.innerHTML = songs
+    .map((item) => {
+      const added = taken.has(item.videoId);
+      return `<li>
+        <img src="${escapeHtml(safeImageUrl(item.thumbnail, item.videoId))}" alt="" />
+        <div>
+          <p class="queue-title">${escapeHtml(item.title)}</p>
+          <p class="queue-who">${escapeHtml(item.author || "YouTube")} · คาราโอเกะ</p>
+        </div>
+        <div class="result-actions">
+          <button class="btn${added ? " btn-added" : ""}" type="button" data-readd="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" ${added ? "disabled" : ""}>${added ? "เพิ่มแล้ว" : "เพิ่มอีกครั้ง"}</button>
+          ${removable ? `<button class="btn btn-secondary" type="button" data-remove-lib="${escapeHtml(item.videoId)}" data-lib="${removable}">ลบ</button>` : ""}
+        </div>
+      </li>`;
+    })
+    .join("");
+}
+
+function renderLibrary() {
+  const note = $("#recommend-note");
+  if (note && recommendationsLoaded) {
+    note.textContent =
+      listFavorites().length || listHistory().length
+        ? "แนะนำจากเพลงโปรดและประวัติในเครื่องนี้ แล้วเติมด้วยคำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม"
+        : "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม";
+  }
+  renderSongList($("#favorite-results"), listFavorites(), {
+    empty: "ยังไม่มีเพลงโปรด",
+    removable: "favorite",
+  });
+  renderSongList($("#history-results"), listHistory(), {
+    empty: "ยังไม่มีประวัติในเครื่องนี้",
+    removable: "history",
+  });
+}
+
+async function loadRecommendations() {
+  if (recommendationsLoaded) return;
+  recommendationsLoaded = true;
+  const note = $("#recommend-note");
+  const list = $("#recommend-results");
+  const seeds = recommendationSeeds();
+  note.textContent = seeds.some((seed) => seed.reason.startsWith("จากเพลง"))
+    ? "แนะนำจากเพลงโปรดและประวัติในเครื่องนี้ แล้วเติมด้วยคำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม"
+    : "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม";
+  const songs = [];
+  const seen = new Set();
+  for (const seed of seeds) {
+    try {
+      const data = await api(`/api/search?q=${encodeURIComponent(seed.query)}`);
+      for (const item of data.results || []) {
+        if (!item.karaoke || seen.has(item.videoId)) continue;
+        seen.add(item.videoId);
+        songs.push(item);
+        if (songs.length >= 6) break;
+      }
+    } catch {
+      // Keep recommendations optional if search is unavailable.
+    }
+    if (songs.length >= 6) break;
+  }
+  renderSongList(list, songs, { empty: "ยังหาเพลงแนะนำไม่เจอ" });
 }
 
 function renderResults(results) {
@@ -101,7 +196,10 @@ function renderResults(results) {
           <p class="queue-who">${escapeHtml(item.author || "YouTube")}${item.durationSec ? ` · ${Math.floor(item.durationSec / 60)}:${String(item.durationSec % 60).padStart(2, "0")}` : ""} · คาราโอเกะ</p>
           ${item.tooLong ? `<p class="error">คลิปนี้ยาวเกิน 12 นาที จึงไม่รับเข้าคิว</p>` : ""}
         </div>
-        <button class="btn${added ? " btn-added" : ""}" type="button" data-add="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" ${item.tooLong || added ? "disabled" : ""}>${added ? "เพิ่มแล้ว" : "เพิ่ม"}</button>
+        <div class="result-actions">
+          <button class="btn${added ? " btn-added" : ""}" type="button" data-add="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" ${item.tooLong || added ? "disabled" : ""}>${added ? "เพิ่มแล้ว" : "เพิ่ม"}</button>
+          <button class="btn btn-secondary" type="button" data-fav="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}">${isFavorite(item.videoId) ? "เลิกโปรด" : "เพลงโปรด"}</button>
+        </div>
       </li>`;
     })
     .join("");
@@ -189,9 +287,11 @@ async function queueSong(meta) {
       throw new Error("คลิปนี้ยาวเกิน 12 นาที จึงไม่รับเข้าคิว");
     }
     await addSong(roomId, meta);
+    rememberHistory(meta);
     $("#add-ok").hidden = false;
     $("#add-ok").textContent = "เพิ่มเพลงเข้าคิวแล้ว";
     markAddedButtons();
+    renderLibrary();
   } catch (error) {
     showError("#add-error", error.message);
   }
@@ -252,19 +352,44 @@ $("#search-form").addEventListener("submit", async (event) => {
   }
 });
 
+async function handleLibraryClick(event) {
+  const fav = event.target.closest("[data-fav]");
+  const readd = event.target.closest("[data-readd]");
+  const remove = event.target.closest("[data-remove-lib]");
+  if (fav) {
+    toggleFavorite(songFromButton(fav));
+    fav.textContent = isFavorite(fav.dataset.fav) ? "เลิกโปรด" : "เพลงโปรด";
+    renderLibrary();
+    return;
+  }
+  if (remove) {
+    if (remove.dataset.lib === "favorite") removeFavorite(remove.dataset.removeLib);
+    else removeHistory(remove.dataset.removeLib);
+    renderLibrary();
+    return;
+  }
+  if (readd && !readd.disabled) {
+    readd.disabled = true;
+    await queueSong(songFromButton(readd));
+    renderLibrary();
+  }
+}
+
 $("#results").addEventListener("click", async (event) => {
+  const fav = event.target.closest("[data-fav]");
+  if (fav) {
+    await handleLibraryClick(event);
+    return;
+  }
   const button = event.target.closest("[data-add]");
   if (!button || button.disabled) return;
   button.disabled = true;
-  await queueSong({
-    videoId: button.dataset.add,
-    title: decodeURIComponent(button.dataset.title || ""),
-    durationSec: Number(button.dataset.duration || 0),
-    author: decodeURIComponent(button.dataset.author || ""),
-    thumbnail: decodeURIComponent(button.dataset.thumb || ""),
-    karaoke: true,
-  });
+  await queueSong(songFromButton(button));
   markAddedButtons();
+});
+
+$("#library-panel").addEventListener("click", (event) => {
+  handleLibraryClick(event);
 });
 
 $("#add-form").addEventListener("submit", async (event) => {

@@ -1,11 +1,20 @@
 import {
   $,
+  api,
+  escapeHtml,
   footerHtml,
   mediaLabel,
   renderQueue,
   roomIdFromPath,
   setThumb,
 } from "./shared.js";
+import {
+  hostLyricsHidden,
+  listSavedQueues,
+  removeSavedQueue,
+  saveQueueSnapshot,
+  setHostLyricsHidden,
+} from "./library.js";
 import {
   closeRoom,
   currentUid,
@@ -16,6 +25,7 @@ import {
   promoteIfIdle,
   publishPlayback,
   removeSong,
+  restoreQueue,
   skipCurrent,
   startPlayback,
   updateSettings,
@@ -38,6 +48,9 @@ let embedBlocked = false;
 let advancingSongId = null;
 let isHost = false;
 let playWatchTimer = null;
+let lyricsSongId = null;
+let lyrics = { status: "missing", synced: [], plain: "" };
+let lyricsHidden = hostLyricsHidden();
 
 $("#join-url").textContent = joinUrl;
 
@@ -96,6 +109,9 @@ function applyState(state) {
 
   updatePlayButton(state);
   syncPlayer(state);
+  loadHostLyrics(state.current);
+  renderHostLyrics();
+  renderSavedQueues();
   if (isHost && state.playbackStarted && !state.current && state.queue.length) {
     promoteIfIdle(roomId).catch(() => undefined);
   }
@@ -237,6 +253,85 @@ async function advanceEnded(songId) {
   }
 }
 
+async function loadHostLyrics(song) {
+  if (!song) {
+    lyricsSongId = null;
+    lyrics = { status: "missing", synced: [], plain: "" };
+    renderHostLyrics();
+    return;
+  }
+  if (lyricsSongId === song.id) return;
+  lyricsSongId = song.id;
+  $("#host-lyric-now").textContent = "กำลังหาเนื้อเพลง";
+  $("#host-lyric-fallback").textContent = "";
+  try {
+    lyrics = await api(
+      `/api/lyrics?title=${encodeURIComponent(song.title)}&author=${encodeURIComponent(song.author || "")}&duration=${song.durationSec || 0}`,
+    );
+  } catch {
+    lyrics = { status: "missing", synced: [], plain: "" };
+  }
+  renderHostLyrics();
+}
+
+function hostPlaybackTime() {
+  if (playerReady && player?.getCurrentTime) return player.getCurrentTime() || 0;
+  return 0;
+}
+
+function renderHostLyrics() {
+  const body = $("#host-lyrics-body");
+  const toggle = $("#lyrics-toggle");
+  body.hidden = lyricsHidden;
+  toggle.textContent = lyricsHidden ? "แสดงเนื้อเพลง" : "ซ่อนเนื้อเพลง";
+  if (lyricsHidden) return;
+  const nowEl = $("#host-lyric-now");
+  const fallback = $("#host-lyric-fallback");
+  if (!latestState?.current) {
+    nowEl.textContent = "ยังไม่มีเพลงที่กำลังเล่น";
+    fallback.textContent = "";
+    return;
+  }
+  if (lyrics.synced?.length) {
+    const t = hostPlaybackTime();
+    let index = lyrics.synced.findIndex((line, i) => {
+      const next = lyrics.synced[i + 1];
+      return t >= line.time && (!next || t < next.time);
+    });
+    if (index < 0) index = 0;
+    nowEl.textContent = lyrics.synced[index]?.text || "";
+    fallback.textContent = "ซิงก์ตามเวลาเล่นของจอนี้";
+    return;
+  }
+  if (lyrics.plain) {
+    nowEl.textContent = lyrics.plain.split(/\n/).find((line) => line.trim()) || "มีเนื้อเพลงแบบไม่ซิงก์";
+    fallback.textContent = "ยังไม่มีเวลาซิงก์ คลิปคาราโอเกะมักมีเนื้อเพลงในวิดีโออยู่แล้ว";
+    return;
+  }
+  nowEl.textContent = "ยังไม่มีเนื้อเพลงซิงก์ของเพลงนี้";
+  fallback.textContent = "ถ้าคลิปคาราโอเกะมีเนื้อเพลงในวิดีโอ ให้ดูที่ภาพได้ตามปกติ";
+}
+
+function renderSavedQueues() {
+  const box = $("#saved-queues");
+  const items = listSavedQueues();
+  if (!items.length) {
+    box.innerHTML = `<p class="hint">ยังไม่มีคิวที่บันทึกในเครื่องนี้</p>`;
+    return;
+  }
+  box.innerHTML = items
+    .map(
+      (entry) => `<div class="saved-queue">
+        <p>${escapeHtml(entry.name)} · ${entry.songs.length} เพลง</p>
+        <div class="btn-row">
+          <button class="btn btn-secondary" type="button" data-restore="${escapeHtml(entry.id)}">กู้คืนคิว</button>
+          <button class="btn btn-secondary" type="button" data-forget="${escapeHtml(entry.id)}">ลบ</button>
+        </div>
+      </div>`,
+    )
+    .join("");
+}
+
 function makeQr() {
   $("#qr").src = `/api/qr?room=${encodeURIComponent(roomId)}&origin=${encodeURIComponent(location.origin)}`;
 }
@@ -253,7 +348,10 @@ async function boot() {
     $("#skip-btn").disabled = true;
     $("#manage-btn").disabled = true;
     $("#close-room-btn").disabled = true;
+    $("#save-queue-btn").disabled = true;
   }
+  renderHostLyrics();
+  renderSavedQueues();
   applyState(room);
   watchRoom(roomId, applyState, (error) => {
     $("#room-label").textContent = error.message;
@@ -336,6 +434,49 @@ $("#queue").addEventListener("click", async (event) => {
   }
 });
 
+$("#lyrics-toggle").addEventListener("click", () => {
+  lyricsHidden = !lyricsHidden;
+  setHostLyricsHidden(lyricsHidden);
+  renderHostLyrics();
+});
+
+$("#save-queue-btn").addEventListener("click", () => {
+  if (!isHost || !latestState) return;
+  const songs = [...(latestState.current ? [latestState.current] : []), ...latestState.queue];
+  if (!songs.length) {
+    setNotice("ยังไม่มีเพลงให้บันทึก");
+    return;
+  }
+  saveQueueSnapshot(`${latestState.name} ${new Date().toLocaleString("th-TH")}`, songs);
+  $("#restore-status").hidden = false;
+  $("#restore-status").textContent = `บันทึกคิว ${songs.length} เพลงไว้ในเครื่องนี้แล้ว`;
+  renderSavedQueues();
+});
+
+$("#saved-queues").addEventListener("click", async (event) => {
+  if (!isHost) return;
+  const restore = event.target.closest("[data-restore]");
+  const forget = event.target.closest("[data-forget]");
+  if (forget) {
+    removeSavedQueue(forget.dataset.forget);
+    renderSavedQueues();
+    return;
+  }
+  if (!restore) return;
+  const entry = listSavedQueues().find((item) => item.id === restore.dataset.restore);
+  if (!entry) return;
+  try {
+    const result = await restoreQueue(roomId, entry.songs);
+    const skipped = result.skipped.length
+      ? ` กู้คืนไม่ได้ ${result.skipped.length} เพลง: ${result.skipped.map((item) => `${item.title} (${item.reason})`).join(", ")}`
+      : "";
+    $("#restore-status").hidden = false;
+    $("#restore-status").textContent = `กู้คืนแล้ว ${result.restored.length} เพลง${skipped}`;
+  } catch (error) {
+    setNotice(error.message);
+  }
+});
+
 $("#close-room-btn").addEventListener("click", async () => {
   if (!isHost) return;
   if (!confirm("ปิดห้องนี้และลบคิวทั้งหมดหรือไม่")) return;
@@ -348,6 +489,7 @@ $("#close-room-btn").addEventListener("click", async () => {
 });
 
 setInterval(() => {
+  renderHostLyrics();
   if (!isHost || !latestState?.current || !playerReady || !player?.getCurrentTime) return;
   const status = player.getPlayerState?.();
   publishPlayback(roomId, {

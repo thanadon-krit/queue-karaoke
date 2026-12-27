@@ -680,6 +680,36 @@ a:focus-visible {
   font-size: 1.15rem;
 }
 
+.host-lyrics {
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-strong);
+}
+
+.host-lyric-now {
+  margin: 8px 0 0;
+  font-size: clamp(1.45rem, 2.6vw, 2.2rem);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.saved-queues,
+.saved-queue {
+  display: grid;
+  gap: 8px;
+}
+
+.saved-queue p {
+  margin: 0;
+}
+
+.result-actions {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
 .lyric-plain {
   margin: 10px 0 0;
   white-space: pre-wrap;
@@ -860,7 +890,8 @@ a:focus-visible {
     grid-template-columns: 72px minmax(0, 1fr);
   }
 
-  .results .btn {
+  .results .btn,
+  .results .result-actions {
     grid-column: 2;
     justify-self: start;
   }

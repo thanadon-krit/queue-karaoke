@@ -293,4 +293,54 @@ export async function closeRoom(roomId) {
   await remove(ref(db, `rooms/${roomId}`));
 }
 
+export async function restoreQueue(roomId, songs) {
+  const user = await ensureAuth();
+  let room = await requireHost(roomId);
+  if (!room.guests[user.uid]) {
+    await joinRoom(roomId, "เจ้าของห้อง");
+    room = await loadRoom(roomId);
+  }
+  const guest = room.guests[user.uid];
+  const restored = [];
+  const skipped = [];
+  for (const song of songs || []) {
+    room = await loadRoom(roomId);
+    if (!song?.videoId || song.karaoke === false) {
+      skipped.push({ title: song?.title || "เพลง", reason: "ไม่ใช่คาราโอเกะ" });
+      continue;
+    }
+    if ([room.current, ...room.queue].some((item) => item?.videoId === song.videoId)) {
+      skipped.push({ title: song.title, reason: "มีในคิวแล้ว" });
+      continue;
+    }
+    if (room.queue.length >= MAX_QUEUE) {
+      skipped.push({ title: song.title, reason: "คิวเต็มแล้ว" });
+      continue;
+    }
+    const songId = makeSongId();
+    const slot = nextGuestSlot(room, user.uid);
+    const payload = {
+      id: songId,
+      videoId: song.videoId,
+      title: song.title,
+      thumbnail: song.thumbnail || "",
+      author: song.author || "",
+      durationSec: Number(song.durationSec) || 0,
+      karaoke: true,
+      requestedBy: user.uid,
+      nickname: guest.nickname,
+      addedAt: now(),
+      order: now() + restored.length,
+      slot: slot || "0",
+    };
+    if (slot != null) {
+      await set(ref(db, `rooms/${roomId}/guestSongs/${user.uid}/${slot}`), songId);
+    }
+    await set(ref(db, `rooms/${roomId}/queue/${songId}`), payload);
+    restored.push(payload);
+  }
+  await update(ref(db, `rooms/${roomId}`), { updatedAt: now() });
+  return { restored, skipped };
+}
+
 export { currentUid, ensureAuth, runTransaction, remove };
