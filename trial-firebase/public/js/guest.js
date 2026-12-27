@@ -15,6 +15,7 @@ import {
   isFavorite,
   listFavorites,
   listHistory,
+  pickRecommendations,
   recommendationSeeds,
   rememberHistory,
   removeFavorite,
@@ -31,6 +32,7 @@ let searching = false;
 let lyricsSongId = null;
 let lyrics = { status: "missing", synced: [], plain: "" };
 let recommendationsLoaded = false;
+let recommendationPool = [];
 
 function showError(id, message) {
   const el = $(id);
@@ -85,6 +87,23 @@ function applyState(state) {
   $("#search-form").querySelector("button[type=submit]").disabled = !state.accepting || searching;
   markAddedButtons();
   renderLyrics();
+  renderRecommendations();
+}
+
+function blockedRecommendationContext() {
+  const songs = [latestState?.current, ...(latestState?.queue || []), ...listFavorites(), ...listHistory()].filter(Boolean);
+  return {
+    blockedTitles: songs.map((song) => song.title),
+    blockedVideoIds: songs.map((song) => song.videoId),
+  };
+}
+
+function renderRecommendations() {
+  const list = $("#recommend-results");
+  if (!list) return;
+  renderSongList(list, pickRecommendations(recommendationPool, { ...blockedRecommendationContext(), limit: 6 }), {
+    empty: "ยังหาเพลงแนะนำไม่เจอ",
+  });
 }
 
 function enterRoomUi() {
@@ -161,22 +180,22 @@ async function loadRecommendations() {
     ? "แนะนำจากเพลงโปรดและประวัติในเครื่องนี้ แล้วเติมด้วยคำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม"
     : "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม";
   const songs = [];
-  const seen = new Set();
   for (const seed of seeds) {
     try {
       const data = await api(`/api/search?q=${encodeURIComponent(seed.query)}`);
-      for (const item of data.results || []) {
-        if (!item.karaoke || seen.has(item.videoId)) continue;
-        seen.add(item.videoId);
-        songs.push(item);
-        if (songs.length >= 6) break;
-      }
+      const next = pickRecommendations(data.results || [], {
+        blockedTitles: [...blockedRecommendationContext().blockedTitles, ...songs.map((song) => song.title)],
+        blockedVideoIds: [...blockedRecommendationContext().blockedVideoIds, ...songs.map((song) => song.videoId)],
+        limit: 1,
+      });
+      songs.push(...next);
     } catch {
       // Keep recommendations optional if search is unavailable.
     }
     if (songs.length >= 6) break;
   }
-  renderSongList(list, songs, { empty: "ยังหาเพลงแนะนำไม่เจอ" });
+  recommendationPool = songs;
+  renderRecommendations();
 }
 
 function renderResults(results) {

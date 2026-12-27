@@ -286,9 +286,11 @@ function renderHostLyrics() {
   toggle.textContent = lyricsHidden ? "แสดงเนื้อเพลง" : "ซ่อนเนื้อเพลง";
   if (lyricsHidden) return;
   const nowEl = $("#host-lyric-now");
+  const nextEl = $("#host-lyric-next");
   const fallback = $("#host-lyric-fallback");
   if (!latestState?.current) {
     nowEl.textContent = "ยังไม่มีเพลงที่กำลังเล่น";
+    nextEl.textContent = "";
     fallback.textContent = "";
     return;
   }
@@ -300,15 +302,19 @@ function renderHostLyrics() {
     });
     if (index < 0) index = 0;
     nowEl.textContent = lyrics.synced[index]?.text || "";
+    nextEl.textContent = lyrics.synced[index + 1]?.text || "";
     fallback.textContent = "ซิงก์ตามเวลาเล่นของจอนี้";
     return;
   }
   if (lyrics.plain) {
-    nowEl.textContent = lyrics.plain.split(/\n/).find((line) => line.trim()) || "มีเนื้อเพลงแบบไม่ซิงก์";
+    const lines = lyrics.plain.split(/\n/).map((line) => line.trim()).filter(Boolean);
+    nowEl.textContent = lines[0] || "มีเนื้อเพลงแบบไม่ซิงก์";
+    nextEl.textContent = lines[1] || "";
     fallback.textContent = "ยังไม่มีเวลาซิงก์ คลิปคาราโอเกะมักมีเนื้อเพลงในวิดีโออยู่แล้ว";
     return;
   }
   nowEl.textContent = "ยังไม่มีเนื้อเพลงซิงก์ของเพลงนี้";
+  nextEl.textContent = "";
   fallback.textContent = "ถ้าคลิปคาราโอเกะมีเนื้อเพลงในวิดีโอ ให้ดูที่ภาพได้ตามปกติ";
 }
 

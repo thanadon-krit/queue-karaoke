@@ -105,22 +105,83 @@ export function setHostLyricsHidden(hidden) {
   localStorage.setItem(LYRICS_HIDDEN_KEY, hidden ? "1" : "0");
 }
 
-export function recommendationSeeds() {
+const STARTER_QUERIES = ["ใจสั่งมา", "พิง", "shape of you", "รักแท้", "adele hello", "ลาก่อน"];
+const BLOCKED_RECOMMEND_RE =
+  /คอร์ด|chord|tutorial|สอนเล่น|สอนกีตาร์|คีย์\s*(?:[A-G]|ผู้หญิง|ผู้ชาย|หญิง|ชาย)|acoustic version|กีตาร์โปร่ง|official\s*mv/i;
+const VOCAL_HINT_RE = /มีเสียงร้อง|ร้องโดย|vocal version|guide vocal/i;
+
+export function songKey(title) {
+  return String(title || "")
+    .toLowerCase()
+    .replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】|「[^」]*」|『[^』]*』/g, " ")
+    .replace(/karaoke|คาราโอเกะ|คาร์ราโอเกะ|instrumental|lyrics?|เนื้อเพลง|official|original|version|audio|\bmv\b|\bhd\b|\b4k\b/gi, " ")
+    .replace(/คอร์ด|chord|tutorial|acoustic|ผู้ชาย|ผู้หญิง|คีย์\s*\S+/gi, " ")
+    .replace(/[-–|/#]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function sameSong(left, right) {
+  const a = songKey(left).split(" ").filter(Boolean);
+  const b = songKey(right).split(" ").filter(Boolean);
+  if (!a.length || !b.length) return false;
+  const latin = [...a, ...b].every((token) => /^[a-z0-9]+$/i.test(token));
+  if (latin) {
+    const count = Math.min(2, a.length, b.length);
+    return a.slice(0, count).join(" ") === b.slice(0, count).join(" ");
+  }
+  return a[0] === b[0] && a[0].length >= 3;
+}
+
+export function isRecommendableKaraoke(item) {
+  const title = String(item?.title || "");
+  const author = String(item?.author || "");
+  if (!item?.videoId || !title) return false;
+  if (item.karaoke === false) return false;
+  if (!/karaoke|คาราโอเกะ|คาร์ราโอเกะ|instrumental|off[\s-]?vocal|ดนตรีล้วน/i.test(`${title} ${author}`)) {
+    return false;
+  }
+  if (BLOCKED_RECOMMEND_RE.test(title) || VOCAL_HINT_RE.test(title)) return false;
+  return true;
+}
+
+export function recommendationSeeds({ blockedTitles = [] } = {}) {
   const seeds = [];
   const seen = new Set();
-  for (const song of [...listFavorites(), ...listHistory()]) {
-    const query = [song.title, song.author].filter(Boolean).join(" ").slice(0, 80);
+  const blocked = blockedTitles.filter(Boolean);
+
+  function add(query, reason) {
     const key = query.toLowerCase();
-    if (!query || seen.has(key)) continue;
+    if (!query || seen.has(key) || blocked.some((title) => sameSong(title, query))) return;
     seen.add(key);
-    seeds.push({ query, reason: "จากเพลงที่คุณบันทึกหรือเคยจอง" });
+    seeds.push({ query, reason });
+  }
+
+  for (const song of [...listFavorites(), ...listHistory()]) {
+    const artist = String(song.author || "")
+      .replace(/karaoke|คาราโอเกะ|official|topic|channel/gi, " ")
+      .trim();
+    if (artist && artist.length >= 3) add(`${artist} คาราโอเกะ`, "จากศิลปินในเพลงที่คุณบันทึกหรือเคยจอง");
     if (seeds.length >= 2) break;
   }
-  for (const query of ["ใจสั่งมา", "shape of you", "พิง"]) {
-    if (seeds.length >= 3) break;
-    if (seen.has(query)) continue;
-    seen.add(query);
-    seeds.push({ query, reason: "คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม" });
+  for (const query of STARTER_QUERIES) {
+    if (seeds.length >= 6) break;
+    add(query, "คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม");
   }
   return seeds;
+}
+
+export function pickRecommendations(results, { blockedTitles = [], blockedVideoIds = [], limit = 6 } = {}) {
+  const picked = [];
+  const seenVideos = new Set(blockedVideoIds);
+  const seenSongs = blockedTitles.filter(Boolean);
+  for (const item of results || []) {
+    if (!isRecommendableKaraoke(item) || seenVideos.has(item.videoId)) continue;
+    if (seenSongs.some((title) => sameSong(title, item.title))) continue;
+    seenVideos.add(item.videoId);
+    seenSongs.push(item.title);
+    picked.push(item);
+    if (picked.length >= limit) break;
+  }
+  return picked;
 }
