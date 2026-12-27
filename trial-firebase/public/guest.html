@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#e4f0f7" />
+    <title>เข้าห้อง · คิวร้อง</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body class="guest-page">
+    <div class="page">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </span>
+          คิวร้อง
+        </a>
+        <span class="topbar-meta" id="room-label">กำลังโหลดห้อง</span>
+      </header>
+      <main class="guest-wrap">
+        <section class="join-card" id="join-panel">
+          <h1>เข้าห้อง</h1>
+          <p class="lead" id="join-lead">ใส่ชื่อเล่น เพื่อให้รู้ว่าเพลงไหนใครจอง</p>
+          <form id="join-form" class="stack">
+            <div>
+              <label for="nickname">ชื่อเล่น</label>
+              <input id="nickname" name="nickname" type="text" maxlength="24" autocomplete="nickname" required />
+            </div>
+            <button class="btn" type="submit">เข้าห้อง</button>
+            <p id="join-error" class="error" hidden></p>
+          </form>
+        </section>
+
+        <section class="panel" id="room-panel" hidden>
+          <div class="status-line">
+            <h2>สวัสดี <span id="guest-name"></span></h2>
+            <span id="limit-label"></span>
+          </div>
+          <p class="notice" id="guest-notice" hidden></p>
+          <div class="guest-now">
+            <img class="guest-thumb is-empty" id="now-thumb" alt="" hidden />
+            <div>
+              <h2>กำลังเล่น</h2>
+              <p class="song-title" id="now-title">ยังไม่มีเพลง</p>
+              <p class="song-meta" id="now-meta"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="add-panel" hidden>
+          <h2>ค้นเพลง</h2>
+          <p class="hint">พิมพ์ชื่อเพลงได้ทั้งไทยและภาษาอื่น แล้วเลือกจากผลค้นหา</p>
+          <form id="search-form" class="stack">
+            <div>
+              <label for="song-query">ชื่อเพลงหรือศิลปิน</label>
+              <input id="song-query" name="q" type="search" maxlength="80" autocomplete="off" placeholder="เช่น ใจสั่งมา" />
+            </div>
+            <div class="filter-row" role="group" aria-label="ประเภทเพลง">
+              <button class="btn btn-secondary active" id="filter-all" type="button">ทุกเพลง</button>
+              <button class="btn btn-secondary" id="filter-karaoke" type="button">คาราโอเกะ</button>
+            </div>
+            <button class="btn" type="submit">ค้นหา</button>
+            <p id="search-error" class="error" hidden></p>
+          </form>
+          <ul class="results" id="results"></ul>
+          <button class="btn btn-secondary" id="show-all-results" type="button" hidden>ดูผลทั้งหมด</button>
+          <details class="paste-box">
+            <summary>หรือวางลิงก์ YouTube</summary>
+            <form id="add-form" class="stack">
+              <div>
+                <label for="song-url">ลิงก์ YouTube</label>
+                <input id="song-url" name="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." />
+              </div>
+              <button class="btn btn-secondary" type="submit">เพิ่มจากลิงก์</button>
+            </form>
+          </details>
+          <p id="add-error" class="error" hidden></p>
+          <p id="add-ok" class="hint" hidden></p>
+        </section>
+
+        <section class="panel" id="queue-panel" hidden>
+          <div class="status-line">
+            <h2>คิวเพลง</h2>
+            <span id="queue-count">0 เพลง</span>
+          </div>
+          <ol class="queue" id="queue"></ol>
+        </section>
+      </main>
+      <footer class="footer" id="footer"></footer>
+    </div>
+    <script type="module" src="/js/guest.js"></script>
+  </body>
+</html>

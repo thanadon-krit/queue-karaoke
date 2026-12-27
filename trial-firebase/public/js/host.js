@@ -1,0 +1,346 @@
+import {
+  $,
+  footerHtml,
+  mediaLabel,
+  renderQueue,
+  roomIdFromPath,
+  setThumb,
+} from "./shared.js";
+import {
+  currentUid,
+  ensureAuth,
+  finishCurrent,
+  loadRoom,
+  moveSong,
+  promoteIfIdle,
+  removeSong,
+  skipCurrent,
+  startPlayback,
+  updateSettings,
+  watchRoom,
+} from "./rooms.js";
+
+$("#footer").innerHTML = footerHtml();
+
+const roomId = roomIdFromPath();
+const joinUrl = `${location.origin}/r/${roomId}`;
+
+let currentSongId = null;
+let latestState = null;
+let manageOpen = false;
+let unlocked = false;
+let player = null;
+let playerReady = false;
+let pendingVideoId = null;
+let embedBlocked = false;
+let advancingSongId = null;
+let isHost = false;
+let playWatchTimer = null;
+
+$("#join-url").textContent = joinUrl;
+
+function setNotice(text) {
+  const el = $("#notice");
+  if (!text) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = text;
+}
+
+function renderLimits(limit) {
+  const row = $("#limit-row");
+  row.innerHTML = [1, 2, 3, 4, 5]
+    .map(
+      (value) =>
+        `<button class="btn btn-secondary${value === limit ? " active" : ""}" type="button" data-limit="${value}">${value}</button>`,
+    )
+    .join("");
+}
+
+function applyState(state) {
+  latestState = state;
+  $("#room-label").textContent = `${state.name} · ${state.id}`;
+  document.title = `${state.name} · คิวร้อง`;
+  $("#queue-count").textContent = `${state.queue.length} เพลง`;
+  renderQueue($("#queue"), state.queue, { manage: manageOpen });
+  renderLimits(state.songLimit);
+  $("#accept-btn").textContent = state.accepting ? "หยุดรับเพลงชั่วคราว" : "เปิดรับเพลงอีกครั้ง";
+  setNotice(state.notice);
+
+  if (state.current) {
+    $("#now-title").textContent = state.current.title;
+    $("#now-meta").textContent = `จองโดย ${state.current.nickname}${state.current.karaoke ? " · คาราโอเกะ" : ""}`;
+    setThumb($("#now-thumb"), state.current);
+    $("#media-status").textContent = embedBlocked
+      ? "คลิปนี้ไม่อนุญาตให้เล่นในเว็บอื่น กดข้ามเพลงเพื่อไปเพลงถัดไป"
+      : "เล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา";
+    $("#player-empty").hidden = !embedBlocked;
+    if (embedBlocked) {
+      $("#player-empty").textContent = "คลิปนี้ไม่อนุญาตให้ฝังในหน้านี้ กดข้ามเพลงได้";
+    }
+  } else {
+    embedBlocked = false;
+    const upcoming = state.queue[0] || null;
+    $("#now-title").textContent = state.queue.length ? "พร้อมเล่นเพลงแรก" : "รอเพลงแรกในคิว";
+    $("#now-meta").textContent = upcoming ? `คิวแรก · จองโดย ${upcoming.nickname}` : "";
+    $("#media-status").textContent = upcoming ? mediaLabel(upcoming) : "";
+    setThumb($("#now-thumb"), upcoming);
+    $("#player-empty").hidden = false;
+    $("#player-empty").textContent = state.queue.length ? "กดเล่นเพื่อเริ่มเพลงแรก" : "ยังไม่มีเพลงที่กำลังเล่น";
+  }
+
+  updatePlayButton(state);
+  syncPlayer(state);
+  if (isHost && state.playbackStarted && !state.current && state.queue.length) {
+    promoteIfIdle(roomId).catch(() => undefined);
+  }
+}
+
+function updatePlayButton(state) {
+  const button = $("#play-btn");
+  const needsGesture = Boolean(state.playbackStarted && state.current && !unlocked);
+  if (!state.playbackStarted) {
+    button.disabled = !(state.current || state.queue.length);
+    button.lastChild.textContent = " เล่น";
+    $("#play-hint").hidden = false;
+    $("#play-hint").textContent = "กดเล่นหนึ่งครั้งเมื่อเพลงแรกพร้อม เพลงถัดไปจะเล่นต่อเอง";
+    return;
+  }
+  if (needsGesture) {
+    button.disabled = !state.current;
+    button.lastChild.textContent = " เล่นต่อ";
+    $("#play-hint").hidden = false;
+    $("#play-hint").textContent = "กดเล่นต่อเพื่อให้เพลงเดินต่อบนจอนี้";
+    return;
+  }
+  button.disabled = true;
+  button.lastChild.textContent = " เล่น";
+  $("#play-hint").hidden = true;
+}
+
+function loadYouTubeApi() {
+  if (window.YT?.Player) return Promise.resolve();
+  return new Promise((resolve) => {
+    const previous = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      previous?.();
+      resolve();
+    };
+  });
+}
+
+async function ensurePlayer() {
+  await loadYouTubeApi();
+  if (player) return player;
+  player = new window.YT.Player("player", {
+    width: "100%",
+    height: "100%",
+    playerVars: {
+      autoplay: 0,
+      rel: 0,
+      modestbranding: 1,
+      playsinline: 1,
+      origin: location.origin,
+    },
+    events: {
+      onReady: () => {
+        playerReady = true;
+        if (pendingVideoId) cueOrLoad(pendingVideoId, unlocked && latestState?.playbackStarted);
+      },
+      onStateChange: (event) => {
+        if (event.data === window.YT.PlayerState.PLAYING) clearPlayWatch();
+        if (event.data === window.YT.PlayerState.ENDED && latestState?.current) {
+          advanceEnded(latestState.current.id);
+        }
+      },
+      onError: (event) => {
+        if ([101, 150, 100, 2, 5].includes(event.data) && latestState?.current) {
+          embedBlocked = true;
+          $("#player-empty").hidden = false;
+          $("#player-empty").textContent =
+            event.data === 101 || event.data === 150
+              ? "คลิปนี้ไม่อนุญาตให้ฝังในหน้านี้ กดข้ามเพลงได้"
+              : "เล่นคลิปนี้ในตัวเล่น YouTube ไม่ได้ กดข้ามเพลงได้";
+          $("#media-status").textContent = $("#player-empty").textContent;
+        }
+      },
+    },
+  });
+  return player;
+}
+
+function clearPlayWatch() {
+  if (!playWatchTimer) return;
+  clearTimeout(playWatchTimer);
+  playWatchTimer = null;
+}
+
+function watchPlaybackStart(videoId) {
+  clearPlayWatch();
+  playWatchTimer = setTimeout(() => {
+    playWatchTimer = null;
+    if (!latestState?.current || latestState.current.videoId !== videoId || embedBlocked) return;
+    const status = playerReady && player?.getPlayerState ? player.getPlayerState() : -1;
+    if (status === window.YT?.PlayerState?.PLAYING || status === window.YT?.PlayerState?.BUFFERING) return;
+    $("#media-status").textContent = "ตัวเล่น YouTube ยังไม่เริ่มเล่น กดข้ามเพลงได้ หรือเปิดคลิปบน YouTube";
+    setNotice("ถ้าคลิปนี้เล่นในหน้านี้ไม่ได้ ให้กดข้ามเพลง");
+  }, 8000);
+}
+
+function cueOrLoad(videoId, autoplay) {
+  if (!playerReady || !player) {
+    pendingVideoId = videoId;
+    return;
+  }
+  pendingVideoId = null;
+  embedBlocked = false;
+  if (autoplay) {
+    player.loadVideoById(videoId);
+    watchPlaybackStart(videoId);
+  } else {
+    player.cueVideoById(videoId);
+  }
+}
+
+function syncPlayer(state) {
+  if (!state.current) {
+    currentSongId = null;
+    if (playerReady && player?.stopVideo) player.stopVideo();
+    return;
+  }
+  if (currentSongId !== state.current.id) {
+    currentSongId = state.current.id;
+    embedBlocked = false;
+    cueOrLoad(state.current.videoId, Boolean(state.playbackStarted && unlocked));
+  } else if (state.playbackStarted && unlocked && playerReady && player?.getPlayerState) {
+    const status = player.getPlayerState();
+    if (status === window.YT.PlayerState.CUED || status === window.YT.PlayerState.UNSTARTED) {
+      player.playVideo();
+    }
+  }
+}
+
+async function advanceEnded(songId) {
+  if (!songId || advancingSongId === songId || !isHost) return;
+  advancingSongId = songId;
+  try {
+    await finishCurrent(roomId, songId);
+  } catch (error) {
+    setNotice(error.message);
+  } finally {
+    if (advancingSongId === songId) advancingSongId = null;
+  }
+}
+
+function makeQr() {
+  $("#qr").src = `/api/qr?room=${encodeURIComponent(roomId)}&origin=${encodeURIComponent(location.origin)}`;
+}
+
+async function boot() {
+  await ensureAuth();
+  await makeQr();
+  await ensurePlayer();
+  const room = await loadRoom(roomId);
+  isHost = room.hostUid === currentUid();
+  if (!isHost) {
+    $("#room-label").textContent = "หน้านี้ใช้ได้เฉพาะเครื่องที่เปิดห้อง";
+    $("#play-btn").disabled = true;
+    $("#skip-btn").disabled = true;
+    $("#manage-btn").disabled = true;
+  }
+  applyState(room);
+  watchRoom(roomId, applyState, (error) => {
+    $("#room-label").textContent = error.message;
+  });
+}
+
+boot().catch((error) => {
+  $("#room-label").textContent = error.message;
+});
+
+async function startOrResume() {
+  if (!isHost) return;
+  unlocked = true;
+  try {
+    if (!latestState?.playbackStarted) {
+      await startPlayback(roomId);
+    }
+    if (latestState?.current) {
+      cueOrLoad(latestState.current.videoId, true);
+    } else if (playerReady && latestState?.queue[0]) {
+      // Wait for promoteIfIdle to set current, then the watcher will load it.
+    }
+    if (latestState) updatePlayButton(latestState);
+  } catch (error) {
+    setNotice(error.message);
+  }
+}
+
+$("#play-btn").addEventListener("click", () => {
+  startOrResume();
+});
+
+$("#skip-btn").addEventListener("click", async () => {
+  if (!isHost) return;
+  try {
+    await skipCurrent(roomId);
+  } catch (error) {
+    setNotice(error.message);
+  }
+});
+
+$("#manage-btn").addEventListener("click", () => {
+  manageOpen = !manageOpen;
+  $("#manage-panel").classList.toggle("open", manageOpen);
+  $("#manage-btn span").textContent = manageOpen ? "ปิดหน้าจัดการ" : "จัดการห้อง";
+  if (latestState) renderQueue($("#queue"), latestState.queue, { manage: manageOpen });
+});
+
+$("#limit-row").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-limit]");
+  if (!button || !isHost) return;
+  try {
+    await updateSettings(roomId, { songLimit: Number(button.dataset.limit) });
+  } catch (error) {
+    setNotice(error.message);
+  }
+});
+
+$("#accept-btn").addEventListener("click", async () => {
+  if (!latestState || !isHost) return;
+  try {
+    await updateSettings(roomId, { accepting: !latestState.accepting });
+  } catch (error) {
+    setNotice(error.message);
+  }
+});
+
+$("#queue").addEventListener("click", async (event) => {
+  if (!isHost) return;
+  const move = event.target.closest("[data-move]");
+  const remove = event.target.closest("[data-remove]");
+  try {
+    if (move) {
+      await moveSong(roomId, move.dataset.id, move.dataset.move);
+    } else if (remove) {
+      await removeSong(roomId, remove.dataset.remove);
+    }
+  } catch (error) {
+    setNotice(error.message);
+  }
+});
+
+$("#copy-btn").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(joinUrl);
+    $("#copy-btn span").textContent = "คัดลอกแล้ว";
+    setTimeout(() => {
+      $("#copy-btn span").textContent = "คัดลอกลิงก์";
+    }, 1600);
+  } catch {
+    prompt("คัดลอกลิงก์นี้", joinUrl);
+  }
+});

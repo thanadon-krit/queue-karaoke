@@ -4,6 +4,8 @@
 
 แนวคิดห้องและคิวมาจาก [WaterMusic](https://github.com/Tonwalter888/WaterMusic) ของ Tonwalter888 แต่โค้ดชุดนี้เขียนใหม่ การค้นหาใช้ [YouTube.js](https://github.com/LuanRT/YouTube.js) และ [yt-dlp](https://github.com/yt-dlp/yt-dlp) โดยไม่ใช้ YouTube Data API การแยกเสียงร้องใช้ [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) เนื้อเพลงซิงก์มาจาก [LRCLIB](https://lrclib.net)
 
+รุ่นทดลองที่โฮสต์หน้าเว็บบน Netlify และเก็บคิวบน Firebase แผนฟรี อยู่ใน [trial-firebase](./trial-firebase/) โดยไม่เปลี่ยนเซิร์ฟเวอร์เต็มชุดนี้
+
 ## ความสามารถ
 
 - ค้นเพลงในแอปได้ทั้งเพลงไทยและภาษาอื่น พร้อมตัวกรองคาราโอเกะ

@@ -1,0 +1,24 @@
+{
+  "name": "kue-rong-trial",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Trial of คิวร้อง on Netlify free hosting and Firebase Spark.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-server.js",
+    "emulators": "firebase emulators:start --only auth,database --project demo-kuerong",
+    "test": "node --test test/karaoke.test.js test/search.test.js test/rooms.test.js && firebase emulators:exec --only auth,database --project demo-kuerong \"node --test test/rules.test.js\"",
+    "build": "node scripts/write-config.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.6.0",
+    "firebase-tools": "^14.4.0"
+  }
+}
