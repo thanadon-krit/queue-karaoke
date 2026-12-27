@@ -92,6 +92,44 @@ test("owner can create a room and guests cannot take host controls", async () =>
     }),
   );
   await assertFails(set(ref(guest.database(), "rooms/ROOM01/guestSongs/guest-user/2"), "songid02"));
+  await assertSucceeds(
+    set(ref(host.database(), "rooms/ROOM01/guests/host-user"), {
+      nickname: "เจ้าของห้อง",
+      joinedAt: Date.now(),
+    }),
+  );
+  await assertSucceeds(
+    set(ref(host.database(), "rooms/ROOM01/queue/restored1"), {
+      id: "restored1",
+      videoId: "dQw4w9WgXcQ",
+      title: "เพลงกู้คืน",
+      thumbnail: "",
+      author: "ทดสอบ",
+      durationSec: 200,
+      karaoke: true,
+      requestedBy: "host-user",
+      nickname: "เจ้าของห้อง",
+      addedAt: Date.now(),
+      order: Date.now(),
+      slot: "restored",
+    }),
+  );
+  await assertFails(
+    set(ref(guest.database(), "rooms/ROOM01/queue/guestrest"), {
+      id: "guestrest",
+      videoId: "oHg5SJYRHA0",
+      title: "เพลงแขก",
+      thumbnail: "",
+      author: "ทดสอบ",
+      durationSec: 200,
+      karaoke: true,
+      requestedBy: "guest-user",
+      nickname: "มิ้น",
+      addedAt: Date.now(),
+      order: Date.now(),
+      slot: "restored",
+    }),
+  );
   await assertFails(update(ref(guest.database(), "rooms/ROOM01"), { updatedAt: Date.now(), notice: "" }));
   await assertSucceeds(set(ref(guest.database(), "rooms/ROOM01/updatedAt"), Date.now()));
   await assertFails(

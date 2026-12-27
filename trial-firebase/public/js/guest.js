@@ -13,9 +13,11 @@ import {
 import { addSong, ensureAuth, joinRoom, loadRoom, watchRoom, currentUid } from "./rooms.js";
 import {
   isFavorite,
+  libraryAddLabel,
   listFavorites,
   listHistory,
   pickRecommendations,
+  recommendationNote,
   recommendationSeeds,
   rememberHistory,
   removeFavorite,
@@ -87,6 +89,7 @@ function applyState(state) {
   $("#search-form").querySelector("button[type=submit]").disabled = !state.accepting || searching;
   markAddedButtons();
   renderLyrics();
+  renderLibrary();
   renderRecommendations();
 }
 
@@ -144,7 +147,7 @@ function renderSongList(list, songs, { empty, removable } = {}) {
           <p class="queue-who">${escapeHtml(item.author || "YouTube")} · คาราโอเกะ</p>
         </div>
         <div class="result-actions">
-          <button class="btn${added ? " btn-added" : ""}" type="button" data-readd="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" ${added ? "disabled" : ""}>${added ? "เพิ่มแล้ว" : "เพิ่มอีกครั้ง"}</button>
+          <button class="btn${added ? " btn-added" : ""}" type="button" data-readd="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" ${added ? "disabled" : ""}>${libraryAddLabel(item.videoId, added)}</button>
           ${removable ? `<button class="btn btn-secondary" type="button" data-remove-lib="${escapeHtml(item.videoId)}" data-lib="${removable}">ลบ</button>` : ""}
         </div>
       </li>`;
@@ -155,10 +158,7 @@ function renderSongList(list, songs, { empty, removable } = {}) {
 function renderLibrary() {
   const note = $("#recommend-note");
   if (note && recommendationsLoaded) {
-    note.textContent =
-      listFavorites().length || listHistory().length
-        ? "แนะนำจากเพลงโปรดและประวัติในเครื่องนี้ แล้วเติมด้วยคำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม"
-        : "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม";
+    note.textContent = recommendationNote();
   }
   renderSongList($("#favorite-results"), listFavorites(), {
     empty: "ยังไม่มีเพลงโปรด",
@@ -176,9 +176,7 @@ async function loadRecommendations() {
   const note = $("#recommend-note");
   const list = $("#recommend-results");
   const seeds = recommendationSeeds();
-  note.textContent = seeds.some((seed) => seed.reason.startsWith("จากเพลง"))
-    ? "แนะนำจากเพลงโปรดและประวัติในเครื่องนี้ แล้วเติมด้วยคำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม"
-    : "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม";
+  note.textContent = recommendationNote();
   const songs = [];
   for (const seed of seeds) {
     try {

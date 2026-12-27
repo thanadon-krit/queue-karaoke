@@ -10,7 +10,7 @@ import {
   ensureAuth,
   currentUid,
 } from "./firebase-app.js";
-import { nextGuestSlot, publicState, queueList, waitingCount } from "./room-view.js";
+import { isGuestSlot, nextGuestSlot, publicState, queueList, waitingCount } from "./room-view.js";
 
 export { nextGuestSlot, publicState, queueList, waitingCount };
 
@@ -165,7 +165,7 @@ function applyNextSong(room) {
     const queue = { ...(room.queue || {}) };
     delete queue[next.id];
     room.queue = Object.keys(queue).length ? queue : null;
-    if (room.guestSongs?.[next.requestedBy]) {
+    if (isGuestSlot(next.slot) && room.guestSongs?.[next.requestedBy]) {
       const slots = { ...room.guestSongs[next.requestedBy] };
       delete slots[next.slot];
       const guestSongs = { ...room.guestSongs };
@@ -266,11 +266,14 @@ export async function removeSong(roomId, songId) {
   const room = await requireHost(roomId);
   const song = room.queue.find((item) => item.id === songId);
   if (!song) throw new Error("ไม่พบเพลงนี้ในคิว");
-  await update(ref(db, `rooms/${roomId}`), {
+  const updates = {
     [`queue/${songId}`]: null,
-    [`guestSongs/${song.requestedBy}/${song.slot}`]: null,
     updatedAt: now(),
-  });
+  };
+  if (isGuestSlot(song.slot)) {
+    updates[`guestSongs/${song.requestedBy}/${song.slot}`] = null;
+  }
+  await update(ref(db, `rooms/${roomId}`), updates);
 }
 
 export async function setNotice(roomId, notice) {
@@ -318,7 +321,6 @@ export async function restoreQueue(roomId, songs) {
       continue;
     }
     const songId = makeSongId();
-    const slot = nextGuestSlot(room, user.uid);
     const payload = {
       id: songId,
       videoId: song.videoId,
@@ -331,11 +333,8 @@ export async function restoreQueue(roomId, songs) {
       nickname: guest.nickname,
       addedAt: now(),
       order: now() + restored.length,
-      slot: slot || "0",
+      slot: "restored",
     };
-    if (slot != null) {
-      await set(ref(db, `rooms/${roomId}/guestSongs/${user.uid}/${slot}`), songId);
-    }
     await set(ref(db, `rooms/${roomId}/queue/${songId}`), payload);
     restored.push(payload);
   }

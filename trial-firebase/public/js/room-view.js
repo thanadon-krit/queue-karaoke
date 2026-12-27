@@ -30,6 +30,10 @@ export function waitingCount(room, uid) {
   return Object.keys(songs).length;
 }
 
+export function isGuestSlot(slot) {
+  return /^[0-4]$/.test(String(slot || ""));
+}
+
 export function nextGuestSlot(room, uid) {
   const songs = room?.guestSongs?.[uid] || {};
   const limit = Number(room?.songLimit) || 3;

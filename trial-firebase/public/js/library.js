@@ -130,7 +130,10 @@ export function sameSong(left, right) {
     const count = Math.min(2, a.length, b.length);
     return a.slice(0, count).join(" ") === b.slice(0, count).join(" ");
   }
-  return a[0] === b[0] && a[0].length >= 3;
+  if (a[0] === b[0] && a[0].length >= 3) return true;
+  const thaiLeft = songKey(left).match(/[\u0E00-\u0E7F]{5,}/g) || [];
+  const thaiRight = new Set(songKey(right).match(/[\u0E00-\u0E7F]{5,}/g) || []);
+  return thaiLeft.some((token) => thaiRight.has(token));
 }
 
 export function isRecommendableKaraoke(item) {
@@ -143,6 +146,21 @@ export function isRecommendableKaraoke(item) {
   }
   if (BLOCKED_RECOMMEND_RE.test(title) || VOCAL_HINT_RE.test(title)) return false;
   return true;
+}
+
+export function hasPersonalLibrary() {
+  return listFavorites().length > 0 || listHistory().length > 0;
+}
+
+export function recommendationNote() {
+  return hasPersonalLibrary()
+    ? "แนะนำจากเพลงโปรดและประวัติในเครื่องนี้ แล้วเติมด้วยคำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม"
+    : "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม";
+}
+
+export function libraryAddLabel(videoId, queued) {
+  if (queued) return "เพิ่มแล้ว";
+  return listHistory().some((song) => song.videoId === videoId) ? "เพิ่มอีกครั้ง" : "เพิ่ม";
 }
 
 export function recommendationSeeds({ blockedTitles = [] } = {}) {

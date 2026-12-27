@@ -41,8 +41,26 @@ test("saved queues keep order and recommendation seeds stay karaoke searches", (
   assert.equal(seeds.some((seed) => library.sameSong(seed.query, "พิง")), false);
 });
 
+test("recommendation note and add labels follow history", () => {
+  store.clear();
+  assert.equal(library.recommendationNote(), "ยังไม่มีประวัติ จึงใช้คำค้นคาราโอเกะตั้งต้น ไม่ใช่อันดับความนิยม");
+  assert.equal(library.libraryAddLabel("RXZ5X_LGX9Q", false), "เพิ่ม");
+  library.rememberHistory({ videoId: "RXZ5X_LGX9Q", title: "ใจสั่งมา คาราโอเกะ", karaoke: true });
+  assert.match(library.recommendationNote(), /เพลงโปรดและประวัติ/);
+  assert.equal(library.libraryAddLabel("RXZ5X_LGX9Q", false), "เพิ่มอีกครั้ง");
+  assert.equal(library.libraryAddLabel("RXZ5X_LGX9Q", true), "เพิ่มแล้ว");
+  assert.equal(library.libraryAddLabel("otherSong01", false), "เพิ่ม");
+});
+
 test("recommendations keep different karaoke songs and drop tutorials or queued versions", () => {
   assert.equal(library.sameSong("คาราโอเกะ ใจสั่งมา - LOSO", "ใจสั่งมา เสกโลโซ คาราโอเกะ"), true);
+  assert.equal(
+    library.sameSong(
+      "คาราโอเกะ ใจสั่งมา - LOSO",
+      "ໃຈສັ່ງມາ ຄາລາໂອເກະ 2020 ใจสั่งมา คาราโอเกะ 2020",
+    ),
+    true,
+  );
   assert.equal(library.isRecommendableKaraoke({ videoId: "aaaaaaaaaaa", title: "ใจสั่งมา คาราโอเกะ คอร์ดเพลง คีย์ G", karaoke: true }), false);
   assert.equal(
     library.isRecommendableKaraoke({
