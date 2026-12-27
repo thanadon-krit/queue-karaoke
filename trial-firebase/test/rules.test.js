@@ -112,4 +112,22 @@ test("owner can create a room and guests cannot take host controls", async () =>
       nickname: "มิ้น",
     }),
   );
+  await assertFails(
+    set(ref(guest.database(), "rooms/ROOM01/playback"), {
+      songId,
+      currentTime: 12,
+      playing: true,
+      updatedAt: Date.now(),
+    }),
+  );
+  await assertSucceeds(
+    set(ref(host.database(), "rooms/ROOM01/playback"), {
+      songId,
+      currentTime: 12,
+      playing: true,
+      updatedAt: Date.now(),
+    }),
+  );
+  await assertFails(set(ref(guest.database(), "rooms/ROOM01"), null));
+  await assertSucceeds(set(ref(host.database(), "rooms/ROOM01"), null));
 });

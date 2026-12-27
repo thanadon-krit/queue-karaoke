@@ -15,6 +15,7 @@ export function publicState(roomId, room) {
     songLimit: Number(room.songLimit) || 3,
     playbackStarted: Boolean(room.playbackStarted),
     current: room.current || null,
+    playback: room.playback || null,
     queue: queueList(room),
     notice: room.notice || "",
     guestCount: room.guests ? Object.keys(room.guests).length : 0,

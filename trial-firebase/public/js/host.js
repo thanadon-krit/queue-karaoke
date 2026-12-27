@@ -7,12 +7,14 @@ import {
   setThumb,
 } from "./shared.js";
 import {
+  closeRoom,
   currentUid,
   ensureAuth,
   finishCurrent,
   loadRoom,
   moveSong,
   promoteIfIdle,
+  publishPlayback,
   removeSong,
   skipCurrent,
   startPlayback,
@@ -250,6 +252,7 @@ async function boot() {
     $("#play-btn").disabled = true;
     $("#skip-btn").disabled = true;
     $("#manage-btn").disabled = true;
+    $("#close-room-btn").disabled = true;
   }
   applyState(room);
   watchRoom(roomId, applyState, (error) => {
@@ -332,6 +335,27 @@ $("#queue").addEventListener("click", async (event) => {
     setNotice(error.message);
   }
 });
+
+$("#close-room-btn").addEventListener("click", async () => {
+  if (!isHost) return;
+  if (!confirm("ปิดห้องนี้และลบคิวทั้งหมดหรือไม่")) return;
+  try {
+    await closeRoom(roomId);
+    location.href = "/";
+  } catch (error) {
+    setNotice(error.message);
+  }
+});
+
+setInterval(() => {
+  if (!isHost || !latestState?.current || !playerReady || !player?.getCurrentTime) return;
+  const status = player.getPlayerState?.();
+  publishPlayback(roomId, {
+    songId: latestState.current.id,
+    currentTime: player.getCurrentTime() || 0,
+    playing: status === window.YT?.PlayerState?.PLAYING,
+  }).catch(() => undefined);
+}, 2000);
 
 $("#copy-btn").addEventListener("click", async () => {
   try {

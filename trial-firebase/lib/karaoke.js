@@ -213,6 +213,9 @@ export function relevanceScore(item, query, aliases = []) {
   else if (duration > 0 && duration < 70) score -= 5;
   if (isKaraokeTitle(item.title, item.author)) score += 1;
   if (/official\s*karaoke|original\s*karaoke/i.test(item.title || "")) score += 12;
+  if (isKaraokeTitle(item.title, item.author) && /lyrics?|เนื้อเพลง|with\s*lyrics/i.test(item.title || "")) {
+    score += 10;
+  }
   return score;
 }
 

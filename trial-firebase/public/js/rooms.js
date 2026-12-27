@@ -117,6 +117,10 @@ export async function addSong(roomId, meta) {
   if (!guest) throw new Error("กรุณาเข้าห้องก่อน");
   if (!room.accepting) throw new Error("ห้องนี้หยุดรับเพลงชั่วคราว");
   if (room.queue.length >= MAX_QUEUE) throw new Error("คิวเต็มแล้ว");
+  if (!meta.karaoke) throw new Error("รับเฉพาะคลิปคาราโอเกะ");
+  if ([room.current, ...room.queue].some((song) => song?.videoId === meta.videoId)) {
+    throw new Error("เพลงนี้อยู่ในคิวแล้ว");
+  }
   const slot = nextGuestSlot(room, user.uid);
   if (slot == null) {
     throw new Error(`จองได้สูงสุด ${room.songLimit} เพลงต่อคน`);
@@ -272,6 +276,21 @@ export async function removeSong(roomId, songId) {
 export async function setNotice(roomId, notice) {
   await requireHost(roomId);
   await update(ref(db, `rooms/${roomId}`), { notice: notice || "", updatedAt: now() });
+}
+
+export async function publishPlayback(roomId, playback) {
+  await requireHost(roomId);
+  await set(ref(db, `rooms/${roomId}/playback`), {
+    songId: playback.songId,
+    currentTime: Number(playback.currentTime) || 0,
+    playing: Boolean(playback.playing),
+    updatedAt: now(),
+  });
+}
+
+export async function closeRoom(roomId) {
+  await requireHost(roomId);
+  await remove(ref(db, `rooms/${roomId}`));
 }
 
 export { currentUid, ensureAuth, runTransaction, remove };

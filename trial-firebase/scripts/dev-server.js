@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { handler as searchHandler } from "../netlify/functions/search.js";
 import { handler as videoHandler } from "../netlify/functions/video.js";
 import { handler as qrHandler } from "../netlify/functions/qr.js";
+import { handler as lyricsHandler } from "../netlify/functions/lyrics.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = path.join(root, "public");
@@ -58,6 +59,11 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === "/api/video") {
       const result = await videoHandler(toEvent(req, url));
+      send(res, result.statusCode, result.body, result.headers);
+      return;
+    }
+    if (url.pathname === "/api/lyrics") {
+      const result = await lyricsHandler(toEvent(req, url));
       send(res, result.statusCode, result.body, result.headers);
       return;
     }

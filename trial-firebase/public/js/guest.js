@@ -17,14 +17,26 @@ $("#footer").innerHTML = footerHtml();
 const roomId = roomIdFromPath();
 let guestName = localStorage.getItem(storageKey("guest-name", roomId)) || "";
 let latestState = null;
-let karaokeOnly = false;
 let searching = false;
-let latestSearch = null;
+let lyricsSongId = null;
+let lyrics = { status: "missing", synced: [], plain: "" };
 
 function showError(id, message) {
   const el = $(id);
   el.hidden = !message;
   el.textContent = message || "";
+}
+
+function queuedVideoIds(state) {
+  const ids = new Set();
+  if (state?.current?.videoId) ids.add(state.current.videoId);
+  for (const song of state?.queue || []) ids.add(song.videoId);
+  return ids;
+}
+
+function mySongCount(state) {
+  const uid = currentUid();
+  return (state?.queue || []).filter((song) => song.requestedBy === uid).length;
 }
 
 function applyState(state) {
@@ -33,16 +45,19 @@ function applyState(state) {
   document.title = `${state.name} · คิวร้อง`;
   $("#limit-label").textContent = `จองได้ ${state.songLimit} เพลงต่อคน`;
   $("#queue-count").textContent = `${state.queue.length} เพลง`;
-  renderQueue($("#queue"), state.queue);
+  $("#my-queue-label").textContent = `คุณจองไว้ในคิว ${mySongCount(state)} เพลง`;
+  renderQueue($("#queue"), state.queue, { mineUid: currentUid() });
 
   if (state.current) {
     $("#now-title").textContent = state.current.title;
-    $("#now-meta").textContent = `จองโดย ${state.current.nickname}`;
+    $("#now-meta").textContent = `จองโดย ${state.current.nickname}${state.current.requestedBy === currentUid() ? " · เพลงของคุณ" : ""}`;
     setThumb($("#now-thumb"), state.current);
+    loadLyrics(state.current);
   } else {
     $("#now-title").textContent = "ยังไม่มีเพลง";
     $("#now-meta").textContent = "";
     setThumb($("#now-thumb"), null);
+    loadLyrics(null);
   }
 
   const notice = $("#guest-notice");
@@ -57,50 +72,126 @@ function applyState(state) {
   }
 
   $("#search-form").querySelector("button[type=submit]").disabled = !state.accepting || searching;
+  markAddedButtons();
+  renderLyrics();
 }
 
 function enterRoomUi() {
   $("#join-panel").hidden = true;
   $("#room-panel").hidden = false;
-  $("#add-panel").hidden = false;
   $("#queue-panel").hidden = false;
+  $("#add-panel").hidden = false;
   $("#guest-name").textContent = guestName;
 }
 
-function renderResults(results, { hiddenCount = 0, showingAll = false } = {}) {
+function renderResults(results) {
   const list = $("#results");
-  const more = $("#show-all-results");
-  more.hidden = showingAll || hiddenCount < 1;
-  more.textContent = hiddenCount > 0 ? `ดูผลทั้งหมด (${hiddenCount} รายการที่ซ่อน)` : "ดูผลทั้งหมด";
   if (!results.length) {
-    list.innerHTML = `<li class="empty">ไม่พบเพลง ลองเปลี่ยนคำค้นหรือปิดตัวกรองคาราโอเกะ</li>`;
+    list.innerHTML = `<li class="empty">ไม่พบคาราโอเกะ ลองเปลี่ยนคำค้น ระบบจะไม่แสดงคลิปที่มีเสียงร้องต้นฉบับ</li>`;
     return;
   }
+  const taken = queuedVideoIds(latestState);
   list.innerHTML = results
-    .map(
-      (item) => `<li>
+    .map((item) => {
+      const added = taken.has(item.videoId);
+      return `<li>
         <img src="${escapeHtml(safeImageUrl(item.thumbnail, item.videoId))}" alt="" />
         <div>
           <p class="queue-title">${escapeHtml(item.title)}</p>
-          <p class="queue-who">${escapeHtml(item.author || "YouTube")}${item.durationSec ? ` · ${Math.floor(item.durationSec / 60)}:${String(item.durationSec % 60).padStart(2, "0")}` : ""}${item.karaoke ? " · คาราโอเกะ" : ""}</p>
+          <p class="queue-who">${escapeHtml(item.author || "YouTube")}${item.durationSec ? ` · ${Math.floor(item.durationSec / 60)}:${String(item.durationSec % 60).padStart(2, "0")}` : ""} · คาราโอเกะ</p>
           ${item.tooLong ? `<p class="error">คลิปนี้ยาวเกิน 12 นาที จึงไม่รับเข้าคิว</p>` : ""}
         </div>
-        <button class="btn" type="button" data-add="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" data-karaoke="${item.karaoke ? "1" : "0"}" ${item.tooLong ? "disabled" : ""}>เพิ่ม</button>
-      </li>`,
-    )
+        <button class="btn${added ? " btn-added" : ""}" type="button" data-add="${escapeHtml(item.videoId)}" data-title="${encodeURIComponent(item.title)}" data-duration="${item.durationSec || 0}" data-author="${encodeURIComponent(item.author || "")}" data-thumb="${encodeURIComponent(item.thumbnail || "")}" ${item.tooLong || added ? "disabled" : ""}>${added ? "เพิ่มแล้ว" : "เพิ่ม"}</button>
+      </li>`;
+    })
     .join("");
+}
+
+function markAddedButtons() {
+  const taken = queuedVideoIds(latestState);
+  for (const button of document.querySelectorAll("[data-add]")) {
+    const added = taken.has(button.dataset.add);
+    button.disabled = added || Boolean(latestState && !latestState.accepting);
+    button.textContent = added ? "เพิ่มแล้ว" : "เพิ่ม";
+    button.classList.toggle("btn-added", added);
+  }
+}
+
+async function loadLyrics(song) {
+  if (!song) {
+    lyricsSongId = null;
+    lyrics = { status: "missing", synced: [], plain: "" };
+    renderLyrics();
+    return;
+  }
+  if (lyricsSongId === song.id) return;
+  lyricsSongId = song.id;
+  $("#guest-lyric-now").textContent = "กำลังหาเนื้อเพลง";
+  $("#guest-lyric-fallback").textContent = "";
+  try {
+    lyrics = await api(
+      `/api/lyrics?title=${encodeURIComponent(song.title)}&author=${encodeURIComponent(song.author || "")}&duration=${song.durationSec || 0}`,
+    );
+  } catch {
+    lyrics = { status: "missing", synced: [], plain: "" };
+  }
+  renderLyrics();
+}
+
+function playbackTime(state) {
+  const playback = state?.playback;
+  if (!playback || playback.songId !== state.current?.id) return 0;
+  const base = Number(playback.currentTime) || 0;
+  if (!playback.playing) return base;
+  return base + Math.max(0, (Date.now() - Number(playback.updatedAt || Date.now())) / 1000);
+}
+
+function renderLyrics() {
+  const nowEl = $("#guest-lyric-now");
+  const fallback = $("#guest-lyric-fallback");
+  const plain = $("#guest-lyric-plain");
+  if (!latestState?.current) {
+    nowEl.textContent = "ยังไม่มีเพลงที่กำลังเล่น";
+    fallback.textContent = "";
+    plain.hidden = true;
+    return;
+  }
+  if (lyrics.synced?.length) {
+    const t = playbackTime(latestState);
+    let index = lyrics.synced.findIndex((line, i) => {
+      const next = lyrics.synced[i + 1];
+      return t >= line.time && (!next || t < next.time);
+    });
+    if (index < 0) index = 0;
+    nowEl.textContent = lyrics.synced[index]?.text || "";
+    fallback.textContent = "เนื้อเพลงซิงก์ตามจอหลัก";
+    plain.hidden = true;
+    return;
+  }
+  if (lyrics.plain) {
+    nowEl.textContent = "มีเนื้อเพลงแบบไม่ซิงก์";
+    fallback.textContent = "คลิปคาราโอเกะมักมีเนื้อเพลงในวิดีโออยู่แล้ว";
+    plain.hidden = false;
+    plain.textContent = lyrics.plain;
+    return;
+  }
+  nowEl.textContent = "ยังไม่มีเนื้อเพลงซิงก์ของเพลงนี้";
+  fallback.textContent = "ถ้าคลิปคาราโอเกะมีเนื้อเพลงในวิดีโอ ให้ดูที่จอหลักได้ตามปกติ";
+  plain.hidden = true;
 }
 
 async function queueSong(meta) {
   showError("#add-error", "");
   $("#add-ok").hidden = true;
   try {
+    if (!meta.karaoke) throw new Error("รับเฉพาะคลิปคาราโอเกะ");
     if (meta.durationSec > 12 * 60) {
       throw new Error("คลิปนี้ยาวเกิน 12 นาที จึงไม่รับเข้าคิว");
     }
     await addSong(roomId, meta);
     $("#add-ok").hidden = false;
     $("#add-ok").textContent = "เพิ่มเพลงเข้าคิวแล้ว";
+    markAddedButtons();
   } catch (error) {
     showError("#add-error", error.message);
   }
@@ -140,18 +231,6 @@ $("#join-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("#filter-all").addEventListener("click", () => {
-  karaokeOnly = false;
-  $("#filter-all").classList.add("active");
-  $("#filter-karaoke").classList.remove("active");
-});
-
-$("#filter-karaoke").addEventListener("click", () => {
-  karaokeOnly = true;
-  $("#filter-karaoke").classList.add("active");
-  $("#filter-all").classList.remove("active");
-});
-
 $("#search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   showError("#search-error", "");
@@ -163,22 +242,14 @@ $("#search-form").addEventListener("submit", async (event) => {
   searching = true;
   if (latestState) applyState(latestState);
   try {
-    const data = await api(
-      `/api/search?q=${encodeURIComponent(query)}&karaoke=${karaokeOnly ? "1" : "0"}`,
-    );
-    latestSearch = data;
-    renderResults(data.results || [], { hiddenCount: data.hiddenCount || 0 });
+    const data = await api(`/api/search?q=${encodeURIComponent(query)}`);
+    renderResults(data.results || []);
   } catch (error) {
     showError("#search-error", error.message);
   } finally {
     searching = false;
     if (latestState) applyState(latestState);
   }
-});
-
-$("#show-all-results").addEventListener("click", () => {
-  if (!latestSearch) return;
-  renderResults(latestSearch.allResults || latestSearch.results || [], { showingAll: true });
 });
 
 $("#results").addEventListener("click", async (event) => {
@@ -191,9 +262,9 @@ $("#results").addEventListener("click", async (event) => {
     durationSec: Number(button.dataset.duration || 0),
     author: decodeURIComponent(button.dataset.author || ""),
     thumbnail: decodeURIComponent(button.dataset.thumb || ""),
-    karaoke: button.dataset.karaoke === "1",
+    karaoke: true,
   });
-  button.disabled = latestState ? !latestState.accepting : false;
+  markAddedButtons();
 });
 
 $("#add-form").addEventListener("submit", async (event) => {
@@ -201,7 +272,7 @@ $("#add-form").addEventListener("submit", async (event) => {
   const url = $("#song-url").value.trim();
   const videoId = extractVideoId(url);
   if (!videoId) {
-    showError("#add-error", "เลือกเพลงจากผลค้นหา หรือวางลิงก์ YouTube");
+    showError("#add-error", "วางลิงก์คาราโอเกะจาก YouTube");
     return;
   }
   try {
@@ -212,3 +283,7 @@ $("#add-form").addEventListener("submit", async (event) => {
     showError("#add-error", error.message);
   }
 });
+
+setInterval(() => {
+  if (latestState?.current) renderLyrics();
+}, 400);

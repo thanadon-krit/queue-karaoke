@@ -53,27 +53,37 @@
               <p class="song-meta" id="now-meta"></p>
             </div>
           </div>
+          <div class="guest-lyrics" id="lyrics-panel">
+            <h2>เนื้อเพลง</h2>
+            <p class="lyric-now" id="guest-lyric-now">ยังไม่มีเพลงที่กำลังเล่น</p>
+            <p class="hint" id="guest-lyric-fallback"></p>
+            <pre class="lyric-plain" id="guest-lyric-plain" hidden></pre>
+          </div>
+        </section>
+
+        <section class="panel" id="queue-panel" hidden>
+          <div class="status-line">
+            <h2>คิวเพลง</h2>
+            <span id="queue-count">0 เพลง</span>
+          </div>
+          <p class="hint" id="my-queue-label"></p>
+          <ol class="queue" id="queue"></ol>
         </section>
 
         <section class="panel" id="add-panel" hidden>
-          <h2>ค้นเพลง</h2>
-          <p class="hint">พิมพ์ชื่อเพลงได้ทั้งไทยและภาษาอื่น แล้วเลือกจากผลค้นหา</p>
+          <h2>ค้นคาราโอเกะ</h2>
+          <p class="hint">พิมพ์ชื่อเพลงหรือศิลปิน ระบบจะค้นเฉพาะคลิปคาราโอเกะ</p>
           <form id="search-form" class="stack">
             <div>
               <label for="song-query">ชื่อเพลงหรือศิลปิน</label>
               <input id="song-query" name="q" type="search" maxlength="80" autocomplete="off" placeholder="เช่น ใจสั่งมา" />
             </div>
-            <div class="filter-row" role="group" aria-label="ประเภทเพลง">
-              <button class="btn btn-secondary active" id="filter-all" type="button">ทุกเพลง</button>
-              <button class="btn btn-secondary" id="filter-karaoke" type="button">คาราโอเกะ</button>
-            </div>
             <button class="btn" type="submit">ค้นหา</button>
             <p id="search-error" class="error" hidden></p>
           </form>
           <ul class="results" id="results"></ul>
-          <button class="btn btn-secondary" id="show-all-results" type="button" hidden>ดูผลทั้งหมด</button>
           <details class="paste-box">
-            <summary>หรือวางลิงก์ YouTube</summary>
+            <summary>หรือวางลิงก์คาราโอเกะจาก YouTube</summary>
             <form id="add-form" class="stack">
               <div>
                 <label for="song-url">ลิงก์ YouTube</label>
@@ -84,14 +94,6 @@
           </details>
           <p id="add-error" class="error" hidden></p>
           <p id="add-ok" class="hint" hidden></p>
-        </section>
-
-        <section class="panel" id="queue-panel" hidden>
-          <div class="status-line">
-            <h2>คิวเพลง</h2>
-            <span id="queue-count">0 เพลง</span>
-          </div>
-          <ol class="queue" id="queue"></ol>
         </section>
       </main>
       <footer class="footer" id="footer"></footer>

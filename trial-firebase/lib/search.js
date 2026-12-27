@@ -14,8 +14,8 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 80;
 const cache = new Map();
 
-function cacheKey(query, karaoke) {
-  return `${karaoke ? "k" : "a"}:${cleanSearchQuery(query).toLowerCase()}`;
+function cacheKey(query) {
+  return `k:${cleanSearchQuery(query).toLowerCase()}`;
 }
 
 function readCache(key) {
@@ -67,39 +67,35 @@ async function searchOnce(query) {
   return [];
 }
 
-export async function searchVideos(query, { karaoke = false } = {}) {
+export async function searchVideos(query) {
   const cleaned = cleanSearchQuery(query);
-  const key = cacheKey(cleaned, karaoke);
+  const key = cacheKey(cleaned);
   const cached = readCache(key);
   if (cached) return { ...cached, cached: true };
 
-  const finalQuery = karaoke ? karaokeQuery(cleaned) : cleaned;
   const tokens = queryTokens(cleaned);
-  const groups = [await searchOnce(finalQuery)];
+  const groups = [await searchOnce(karaokeQuery(cleaned))];
   let results = groups[0];
 
-  if (karaoke && matchedCount(results, cleaned) < 3) {
-    if (tokens[0] && tokens[0] !== cleaned) {
-      groups.push(await searchOnce(karaokeQuery(tokens[0])));
-    }
-    results = mergeResults(groups);
-  } else if (!karaoke && tokens.length > 1 && matchedCount(results, cleaned) < 3) {
-    groups.push(await searchOnce(tokens[0]));
+  if (matchedCount(results, cleaned) < 3 && tokens[0] && tokens[0] !== cleaned) {
+    groups.push(await searchOnce(karaokeQuery(tokens[0])));
     results = mergeResults(groups);
   }
 
-  const ranked = splitRankedResults(results, cleaned, { karaoke });
+  const karaokeOnly = results.filter((item) => isKaraokeTitle(item.title, item.author));
+  const ranked = splitRankedResults(karaokeOnly, cleaned, { karaoke: true });
   const decorate = (item) => ({
     ...item,
-    karaoke: isKaraokeTitle(item.title, item.author),
+    karaoke: true,
     tooLong: isLongClip(item, MAX_DURATION_SEC),
   });
+  const visible = ranked.allResults.slice(0, 24).map(decorate);
   const payload = {
     query: cleaned,
-    karaoke,
-    results: ranked.results.slice(0, 18).map(decorate),
-    allResults: ranked.allResults.slice(0, 24).map(decorate),
-    hiddenCount: Math.max(0, ranked.allResults.length - Math.min(ranked.results.length, 18)),
+    karaoke: true,
+    results: visible,
+    allResults: visible,
+    hiddenCount: 0,
     cached: false,
   };
   writeCache(key, payload);

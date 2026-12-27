@@ -18,9 +18,8 @@ export async function handler(event) {
   if (query.length < 2) {
     return json(400, { error: "พิมพ์ชื่อเพลงอย่างน้อย 2 ตัวอักษร" });
   }
-  const karaoke = params.karaoke === "1" || params.karaoke === "true";
   try {
-    const found = await searchVideos(query, { karaoke });
+    const found = await searchVideos(query);
     return json(200, found, {
       "cache-control": found.cached ? "public, max-age=120" : "public, max-age=60",
     });

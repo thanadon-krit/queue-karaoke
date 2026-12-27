@@ -86,7 +86,7 @@ export function mediaLabel(song) {
   return "";
 }
 
-export function renderQueue(list, queue, { manage = false } = {}) {
+export function renderQueue(list, queue, { manage = false, mineUid = "" } = {}) {
   if (!queue.length) {
     list.innerHTML = `<li class="empty">ยังไม่มีเพลงในคิว</li>`;
     return;
@@ -112,7 +112,7 @@ export function renderQueue(list, queue, { manage = false } = {}) {
         <img class="queue-thumb" src="${escapeHtml(thumb)}" alt="" />
         <div>
           <p class="queue-title">${escapeHtml(song.title)}</p>
-          <p class="queue-who">จองโดย ${escapeHtml(song.nickname)}${mediaLabel(song) ? ` · ${escapeHtml(mediaLabel(song))}` : ""}</p>
+          <p class="queue-who">จองโดย ${escapeHtml(song.nickname)}${mineUid && song.requestedBy === mineUid ? " · เพลงของคุณ" : ""}${mediaLabel(song) ? ` · ${escapeHtml(mediaLabel(song))}` : ""}</p>
         </div>
         ${actions}
       </li>`;
