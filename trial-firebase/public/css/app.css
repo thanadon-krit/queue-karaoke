@@ -181,6 +181,24 @@ h1 {
   padding: 24px;
 }
 
+.room-missing {
+  width: min(520px, calc(100% - 40px));
+  margin: 48px auto;
+}
+
+.room-missing .lead {
+  margin-bottom: 18px;
+}
+
+#forget-code-btn,
+#copy-owner-btn {
+  width: 100%;
+}
+
+#code-remembered {
+  margin: 8px 0;
+}
+
 .home-card h2,
 .join-card h1,
 .panel h2,
@@ -488,7 +506,12 @@ a:focus-visible {
 }
 
 .queue-block {
-  min-height: 0;
+  min-height: 140px;
+  overflow: auto;
+}
+
+.host-page .side:has(.manage.open) {
+  grid-template-rows: auto minmax(140px, 1fr) auto;
   overflow: auto;
 }
 

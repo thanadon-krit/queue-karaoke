@@ -10,7 +10,16 @@ import {
   ensureAuth,
   currentUid,
 } from "./firebase-app.js";
-import { isGuestSlot, nextGuestSlot, publicState, queueList, waitingCount } from "./room-view.js";
+import {
+  findSongSlot,
+  isGuestSlot,
+  nextGuestSlot,
+  publicState,
+  queueList,
+  slotMap,
+  staleGuestSlots,
+  waitingCount,
+} from "./room-view.js";
 
 export { nextGuestSlot, publicState, queueList, waitingCount };
 
@@ -121,9 +130,14 @@ export async function addSong(roomId, meta) {
   if ([room.current, ...room.queue].some((song) => song?.videoId === meta.videoId)) {
     throw new Error("เพลงนี้อยู่ในคิวแล้ว");
   }
-  const slot = nextGuestSlot(room, user.uid);
+  await clearOwnStaleSlots(roomId, room, user.uid);
+  const fresh = await loadRoom(roomId);
+  const slot = nextGuestSlot(fresh, user.uid);
   if (slot == null) {
-    throw new Error(`จองได้สูงสุด ${room.songLimit} เพลงต่อคน`);
+    throw new Error(`จองได้สูงสุด ${fresh.songLimit} เพลงต่อคน`);
+  }
+  if (slotMap(fresh.guestSongs?.[user.uid])[slot]) {
+    await set(ref(db, `rooms/${roomId}/guestSongs/${user.uid}/${slot}`), null);
   }
   const songId = makeSongId();
   const song = {
@@ -154,31 +168,59 @@ async function requireHost(roomId) {
 }
 
 function orderedQueue(room) {
-  return Object.entries(room?.queue || {})
-    .map(([id, song]) => ({ id, ...song }))
-    .sort((a, b) => (a.order || 0) - (b.order || 0) || (a.addedAt || 0) - (b.addedAt || 0));
+  return queueList(room);
+}
+
+function releaseSongSlot(room, song) {
+  if (!song?.requestedBy || !song?.id || !room?.guestSongs?.[song.requestedBy]) return;
+  const slots = slotMap(room.guestSongs[song.requestedBy]);
+  const slot = isGuestSlot(song.slot) ? String(song.slot) : findSongSlot(room, song.requestedBy, song.id);
+  if (slot != null) delete slots[slot];
+  for (const [key, songId] of Object.entries(slots)) {
+    if (songId === song.id) delete slots[key];
+  }
+  const guestSongs = { ...room.guestSongs };
+  if (Object.keys(slots).length) guestSongs[song.requestedBy] = slots;
+  else delete guestSongs[song.requestedBy];
+  room.guestSongs = Object.keys(guestSongs).length ? guestSongs : null;
 }
 
 function applyNextSong(room) {
+  const outgoing = room.current || null;
   const next = orderedQueue(room)[0] || null;
+  if (outgoing) releaseSongSlot(room, outgoing);
   if (next) {
     const queue = { ...(room.queue || {}) };
     delete queue[next.id];
     room.queue = Object.keys(queue).length ? queue : null;
-    if (isGuestSlot(next.slot) && room.guestSongs?.[next.requestedBy]) {
-      const slots = { ...room.guestSongs[next.requestedBy] };
-      delete slots[next.slot];
-      const guestSongs = { ...room.guestSongs };
-      if (Object.keys(slots).length) guestSongs[next.requestedBy] = slots;
-      else delete guestSongs[next.requestedBy];
-      room.guestSongs = Object.keys(guestSongs).length ? guestSongs : null;
-    }
+    releaseSongSlot(room, next);
     room.current = next;
   } else {
     room.current = null;
   }
   room.updatedAt = now();
   return next;
+}
+
+async function clearOwnStaleSlots(roomId, room, uid) {
+  const stale = staleGuestSlots(room).filter((item) => item.uid === uid);
+  if (!stale.length) return;
+  const updates = { updatedAt: now() };
+  for (const item of stale) {
+    updates[`guestSongs/${uid}/${item.slot}`] = null;
+  }
+  await update(ref(db, `rooms/${roomId}`), updates);
+}
+
+export async function pruneStaleSlots(roomId) {
+  const room = await requireHost(roomId);
+  const stale = staleGuestSlots(room);
+  if (!stale.length) return;
+  const updates = { updatedAt: now() };
+  for (const item of stale) {
+    updates[`guestSongs/${item.uid}/${item.slot}`] = null;
+  }
+  await update(ref(db, `rooms/${roomId}`), updates);
 }
 
 async function takeNext(roomId, { onlyIfIdle = false, expectedSongId = "" } = {}) {
@@ -218,6 +260,7 @@ export async function skipCurrent(roomId, reason) {
   else {
     await update(ref(db, `rooms/${roomId}`), { current: null, updatedAt: now() });
   }
+  if (skipped) await releaseSongSlotInDb(roomId, skipped);
   await update(ref(db, `rooms/${roomId}`), {
     notice: reason || (skipped ? `ข้ามเพลง: ${skipped.title}` : ""),
     updatedAt: now(),
@@ -228,9 +271,28 @@ export async function finishCurrent(roomId, songId) {
   const room = await requireHost(roomId);
   if (!room.current) return;
   if (songId && room.current.id !== songId) throw new Error("เพลงนี้ไม่ใช่เพลงที่กำลังเล่น");
+  const finished = room.current;
   if (room.playbackStarted) await takeNext(roomId, { expectedSongId: songId || room.current.id });
   else await update(ref(db, `rooms/${roomId}`), { current: null, updatedAt: now() });
+  if (finished) await releaseSongSlotInDb(roomId, finished);
   await update(ref(db, `rooms/${roomId}`), { notice: "", updatedAt: now() });
+}
+
+async function releaseSongSlotInDb(roomId, song) {
+  if (!song?.requestedBy || !song?.id) return;
+  const room = await loadRoom(roomId);
+  const slot = isGuestSlot(song.slot) ? String(song.slot) : findSongSlot(room, song.requestedBy, song.id);
+  const mapped = slotMap(room.guestSongs?.[song.requestedBy]);
+  const updates = { updatedAt: now() };
+  if (slot != null && mapped[slot] === song.id) {
+    updates[`guestSongs/${song.requestedBy}/${slot}`] = null;
+  }
+  for (const [key, songId] of Object.entries(mapped)) {
+    if (songId === song.id) updates[`guestSongs/${song.requestedBy}/${key}`] = null;
+  }
+  if (Object.keys(updates).length > 1) {
+    await update(ref(db, `rooms/${roomId}`), updates);
+  }
 }
 
 export async function updateSettings(roomId, { songLimit, accepting }) {
@@ -262,18 +324,34 @@ export async function moveSong(roomId, songId, direction) {
   });
 }
 
+function songRemovalUpdates(room, song) {
+  const updates = {
+    [`queue/${song.id}`]: null,
+    updatedAt: now(),
+  };
+  const slot = isGuestSlot(song.slot) ? String(song.slot) : findSongSlot(room, song.requestedBy, song.id);
+  const mapped = slotMap(room.guestSongs?.[song.requestedBy]);
+  if (slot != null) updates[`guestSongs/${song.requestedBy}/${slot}`] = null;
+  for (const [key, songId] of Object.entries(mapped)) {
+    if (songId === song.id) updates[`guestSongs/${song.requestedBy}/${key}`] = null;
+  }
+  return updates;
+}
+
 export async function removeSong(roomId, songId) {
   const room = await requireHost(roomId);
   const song = room.queue.find((item) => item.id === songId);
   if (!song) throw new Error("ไม่พบเพลงนี้ในคิว");
-  const updates = {
-    [`queue/${songId}`]: null,
-    updatedAt: now(),
-  };
-  if (isGuestSlot(song.slot)) {
-    updates[`guestSongs/${song.requestedBy}/${song.slot}`] = null;
-  }
-  await update(ref(db, `rooms/${roomId}`), updates);
+  await update(ref(db, `rooms/${roomId}`), songRemovalUpdates(room, song));
+}
+
+export async function removeOwnSong(roomId, songId) {
+  const user = await ensureAuth();
+  const room = await loadRoom(roomId);
+  const song = room.queue.find((item) => item.id === songId);
+  if (!song) throw new Error("ไม่พบเพลงนี้ในคิว");
+  if (song.requestedBy !== user.uid) throw new Error("ลบได้เฉพาะเพลงที่คุณจอง");
+  await update(ref(db, `rooms/${roomId}`), songRemovalUpdates(room, song));
 }
 
 export async function setNotice(roomId, notice) {

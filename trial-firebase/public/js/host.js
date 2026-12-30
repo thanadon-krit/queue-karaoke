@@ -31,6 +31,7 @@ import {
   updateSettings,
   watchRoom,
 } from "./rooms.js";
+import { consumeOwnerFragment, ownerLink, readOwnerCode } from "./owner-code.js";
 
 $("#footer").innerHTML = footerHtml();
 
@@ -77,7 +78,9 @@ function renderLimits(limit) {
 
 function applyState(state) {
   latestState = state;
-  $("#room-label").textContent = `${state.name} · ${state.id}`;
+  $("#room-label").textContent = isHost
+    ? `${state.name} · ${state.id}`
+    : "หน้านี้ใช้ได้เฉพาะเครื่องที่เปิดห้อง";
   document.title = `${state.name} · คิวร้อง`;
   $("#queue-count").textContent = `${state.queue.length} เพลง`;
   renderQueue($("#queue"), state.queue, { manage: manageOpen });
@@ -119,6 +122,14 @@ function applyState(state) {
 
 function updatePlayButton(state) {
   const button = $("#play-btn");
+  if (!isHost) {
+    button.disabled = true;
+    $("#skip-btn").disabled = true;
+    $("#manage-btn").disabled = true;
+    $("#save-queue-btn").disabled = true;
+    $("#close-room-btn").disabled = true;
+    return;
+  }
   const needsGesture = Boolean(state.playbackStarted && state.current && !unlocked);
   if (!state.playbackStarted) {
     button.disabled = !(state.current || state.queue.length);
@@ -175,13 +186,15 @@ async function ensurePlayer() {
         }
       },
       onError: (event) => {
-        if ([101, 150, 100, 2, 5].includes(event.data) && latestState?.current) {
+        if ([101, 150, 100, 2, 5, 153].includes(event.data) && latestState?.current) {
           embedBlocked = true;
           $("#player-empty").hidden = false;
           $("#player-empty").textContent =
             event.data === 101 || event.data === 150
               ? "คลิปนี้ไม่อนุญาตให้ฝังในหน้านี้ กดข้ามเพลงได้"
-              : "เล่นคลิปนี้ในตัวเล่น YouTube ไม่ได้ กดข้ามเพลงได้";
+              : event.data === 153
+                ? "ตัวเล่น YouTube ตั้งค่าไม่สำเร็จ กดข้ามเพลงได้ หรือเปิดคลิปบน YouTube"
+                : "เล่นคลิปนี้ในตัวเล่น YouTube ไม่ได้ กดข้ามเพลงได้";
           $("#media-status").textContent = $("#player-empty").textContent;
         }
       },
@@ -360,12 +373,24 @@ async function boot() {
   renderSavedQueues();
   applyState(room);
   watchRoom(roomId, applyState, (error) => {
-    $("#room-label").textContent = error.message;
+    showMissingRoom(error.message || "ไม่พบห้องนี้");
   });
 }
 
+function showMissingRoom(message) {
+  $("#room-label").textContent = message;
+  $("#host-shell").hidden = true;
+  $("#room-missing").hidden = false;
+  $("#room-missing h1").textContent = message;
+  $("#play-btn").disabled = true;
+  $("#skip-btn").disabled = true;
+  $("#manage-btn").disabled = true;
+  $("#save-queue-btn").disabled = true;
+  $("#close-room-btn").disabled = true;
+}
+
 boot().catch((error) => {
-  $("#room-label").textContent = error.message;
+  showMissingRoom(error.message || "ไม่พบห้องนี้");
 });
 
 async function startOrResume() {
@@ -504,6 +529,26 @@ setInterval(() => {
     playing: status === window.YT?.PlayerState?.PLAYING,
   }).catch(() => undefined);
 }, 2000);
+
+consumeOwnerFragment();
+if (readOwnerCode()) {
+  $("#copy-owner-btn").hidden = false;
+  $("#owner-link-hint").hidden = false;
+}
+
+$("#copy-owner-btn").addEventListener("click", async () => {
+  const link = ownerLink();
+  if (!link) return;
+  try {
+    await navigator.clipboard.writeText(link);
+    $("#copy-owner-btn span").textContent = "คัดลอกลิงก์เจ้าของแล้ว";
+    setTimeout(() => {
+      $("#copy-owner-btn span").textContent = "คัดลอกลิงก์เจ้าของ";
+    }, 1600);
+  } catch {
+    prompt("คัดลอกลิงก์เจ้าของนี้", link);
+  }
+});
 
 $("#copy-btn").addEventListener("click", async () => {
   try {

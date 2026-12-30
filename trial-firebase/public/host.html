@@ -25,7 +25,12 @@
         </a>
         <span class="topbar-meta" id="room-label">กำลังโหลดห้อง</span>
       </header>
-      <main class="host-shell">
+      <section class="home-card room-missing" id="room-missing" hidden>
+        <h1>ไม่พบห้องนี้</h1>
+        <p class="lead">ห้องนี้อาจถูกปิดแล้ว หรือลิงก์ไม่ถูกต้อง</p>
+        <a class="btn" href="/">กลับหน้าแรก</a>
+      </section>
+      <main class="host-shell" id="host-shell">
         <section class="stage">
           <div class="player-frame">
             <div id="player"></div>
@@ -79,6 +84,10 @@
                   <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="1.5"/><path d="M5 15V5h10"/></svg>
                   <span>คัดลอกลิงก์</span>
                 </button>
+                <button class="btn btn-secondary" id="copy-owner-btn" type="button" hidden>
+                  <span>คัดลอกลิงก์เจ้าของ</span>
+                </button>
+                <p class="hint" id="owner-link-hint" hidden>ลิงก์เจ้าของเก็บรหัสไว้หลังเครื่องหมาย # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์</p>
               </div>
             </div>
           </div>

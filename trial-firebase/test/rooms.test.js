@@ -21,11 +21,45 @@ test("waitingCount uses guestSongs slots", () => {
     hostUid: "host",
     songLimit: 3,
     guestSongs: { guest1: { 0: "songaaaa", 1: "songbbbb" } },
-    queue: {},
+    queue: {
+      songaaaa: { id: "songaaaa", title: "หนึ่ง", order: 1, addedAt: 1, requestedBy: "guest1", slot: "0" },
+      songbbbb: { id: "songbbbb", title: "สอง", order: 2, addedAt: 2, requestedBy: "guest1", slot: "1" },
+    },
   });
   assert.equal(waitingCount(room, "guest1"), 2);
   assert.equal(waitingCount(room, "guest2"), 0);
   assert.equal(nextGuestSlot(room, "guest1"), "2");
   assert.equal(isGuestSlot("2"), true);
+  assert.equal(isGuestSlot(0), true);
   assert.equal(isGuestSlot("restored"), false);
+});
+
+test("guest slot arrays with holes free the removed song", () => {
+  const room = publicState("ABC123", {
+    name: "ทดสอบ",
+    hostUid: "host",
+    songLimit: 3,
+    guestSongs: { guest1: ["songaaaa", null, "songcccc"] },
+    queue: {
+      songaaaa: { id: "songaaaa", title: "หนึ่ง", order: 1, addedAt: 1, requestedBy: "guest1", slot: "0" },
+      songcccc: { id: "songcccc", title: "สาม", order: 3, addedAt: 3, requestedBy: "guest1", slot: "2" },
+    },
+  });
+  assert.equal(waitingCount(room, "guest1"), 2);
+  assert.equal(nextGuestSlot(room, "guest1"), "1");
+});
+
+test("stale slots from finished songs do not keep the limit full", () => {
+  const room = publicState("ABC123", {
+    name: "ทดสอบ",
+    hostUid: "host",
+    songLimit: 3,
+    guestSongs: { guest1: { 0: "goneaaaa", 1: "songbbbb", 2: "songcccc" } },
+    queue: {
+      songbbbb: { id: "songbbbb", title: "สอง", order: 2, addedAt: 2, requestedBy: "guest1", slot: "1" },
+      songcccc: { id: "songcccc", title: "สาม", order: 3, addedAt: 3, requestedBy: "guest1", slot: "2" },
+    },
+  });
+  assert.equal(waitingCount(room, "guest1"), 2);
+  assert.equal(nextGuestSlot(room, "guest1"), "0");
 });

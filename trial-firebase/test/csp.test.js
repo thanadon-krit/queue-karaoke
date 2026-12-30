@@ -22,5 +22,9 @@ test("production CSP allows US and regional Realtime Database hosts", () => {
     assert.match(csp, /wss:\/\/\*\.firebasedatabase\.app/);
     assert.match(csp, /script-src[^;]*https:\/\/\*\.firebasedatabase\.app/);
     assert.match(csp, /script-src[^;]*https:\/\/\*\.firebaseio\.com/);
+    assert.match(csp, /script-src[^;]*https:\/\/apis\.google\.com/);
+    assert.match(csp, /frame-src[^;]*https:\/\/\*\.firebaseapp\.com/);
+    assert.match(csp, /frame-src[^;]*https:\/\/\*\.firebasedatabase\.app/);
+    assert.match(csp, /frame-src[^;]*https:\/\/\*\.firebaseio\.com/);
   }
 });

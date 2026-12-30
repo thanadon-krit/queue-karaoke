@@ -86,13 +86,14 @@ export function mediaLabel(song) {
   return "";
 }
 
-export function renderQueue(list, queue, { manage = false, mineUid = "" } = {}) {
+export function renderQueue(list, queue, { manage = false, mineUid = "", removeMine = false } = {}) {
   if (!queue.length) {
     list.innerHTML = `<li class="empty">ยังไม่มีเพลงในคิว</li>`;
     return;
   }
   list.innerHTML = queue
     .map((song, index) => {
+      const mine = Boolean(mineUid && song.requestedBy === mineUid);
       const actions = manage
         ? `<div class="queue-actions">
             <button class="icon-btn" data-move="up" data-id="${song.id}" ${index === 0 ? "disabled" : ""} aria-label="เลื่อนขึ้น">
@@ -105,7 +106,13 @@ export function renderQueue(list, queue, { manage = false, mineUid = "" } = {}) 
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
           </div>`
-        : "";
+        : removeMine && mine
+          ? `<div class="queue-actions">
+            <button class="icon-btn" data-remove-own="${song.id}" aria-label="ลบเพลงของฉันออกจากคิว">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>`
+          : "";
       const thumb = songThumb(song);
       return `<li>
         <div class="queue-index">${index + 1}</div>

@@ -10,7 +10,7 @@ import {
   storageKey,
   extractVideoId,
 } from "./shared.js";
-import { addSong, ensureAuth, joinRoom, loadRoom, watchRoom, currentUid } from "./rooms.js";
+import { addSong, ensureAuth, joinRoom, loadRoom, removeOwnSong, watchRoom, currentUid } from "./rooms.js";
 import {
   isFavorite,
   libraryAddLabel,
@@ -61,7 +61,7 @@ function applyState(state) {
   $("#limit-label").textContent = `จองได้ ${state.songLimit} เพลงต่อคน`;
   $("#queue-count").textContent = `${state.queue.length} เพลง`;
   $("#my-queue-label").textContent = `คุณจองไว้ในคิว ${mySongCount(state)} เพลง`;
-  renderQueue($("#queue"), state.queue, { mineUid: currentUid() });
+  renderQueue($("#queue"), state.queue, { mineUid: currentUid(), removeMine: true });
 
   if (state.current) {
     $("#now-title").textContent = state.current.title;
@@ -326,13 +326,23 @@ async function boot() {
     enterRoomUi();
   }
   watchRoom(roomId, applyState, (error) => {
-    $("#room-label").textContent = error.message;
+    showMissingRoom(error.message || "ไม่พบห้องนี้");
   });
 }
 
+function showMissingRoom(message) {
+  $("#room-label").textContent = message;
+  $("#join-lead").textContent = message;
+  $("#join-form").hidden = true;
+  $("#join-home").hidden = false;
+  $("#room-panel").hidden = true;
+  $("#queue-panel").hidden = true;
+  $("#add-panel").hidden = true;
+  $("#library-panel").hidden = true;
+}
+
 boot().catch((error) => {
-  $("#room-label").textContent = error.message;
-  $("#join-lead").textContent = error.message;
+  showMissingRoom(error.message || "ไม่พบห้องนี้");
 });
 
 $("#join-form").addEventListener("submit", async (event) => {
@@ -403,6 +413,19 @@ $("#results").addEventListener("click", async (event) => {
   button.disabled = true;
   await queueSong(songFromButton(button));
   markAddedButtons();
+});
+
+$("#queue").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-remove-own]");
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await removeOwnSong(roomId, button.dataset.removeOwn);
+    showError("#add-error", "");
+  } catch (error) {
+    showError("#add-error", error.message);
+    button.disabled = false;
+  }
 });
 
 $("#library-panel").addEventListener("click", (event) => {

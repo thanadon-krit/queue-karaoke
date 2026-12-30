@@ -92,6 +92,25 @@ test("owner can create a room and guests cannot take host controls", async () =>
     }),
   );
   await assertFails(set(ref(guest.database(), "rooms/ROOM01/guestSongs/guest-user/2"), "songid02"));
+  await assertSucceeds(set(ref(guest.database(), "rooms/ROOM01/queue/songid01"), null));
+  await assertSucceeds(set(ref(guest.database(), "rooms/ROOM01/guestSongs/guest-user/0"), null));
+  await assertSucceeds(set(ref(guest.database(), "rooms/ROOM01/guestSongs/guest-user/0"), songId));
+  await assertSucceeds(
+    set(ref(guest.database(), "rooms/ROOM01/queue/songid01"), {
+      id: songId,
+      videoId: "RXZ5X_LGX9Q",
+      title: "ใจสั่งมา",
+      thumbnail: "",
+      author: "LOSO",
+      durationSec: 240,
+      karaoke: false,
+      requestedBy: "guest-user",
+      nickname: "มิ้น",
+      addedAt: Date.now(),
+      order: Date.now(),
+      slot: "0",
+    }),
+  );
   await assertSucceeds(
     set(ref(host.database(), "rooms/ROOM01/guests/host-user"), {
       nickname: "เจ้าของห้อง",

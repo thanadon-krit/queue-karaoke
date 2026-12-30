@@ -48,6 +48,8 @@
             <div>
               <label for="access-code">รหัสเจ้าของ</label>
               <input id="access-code" name="accessCode" type="password" maxlength="64" autocomplete="off" placeholder="รหัสที่ตั้งตอนติดตั้ง" required />
+              <p class="hint" id="code-remembered" hidden>จำรหัสไว้ในเครื่องนี้แล้ว ครั้งหน้าไม่ต้องพิมพ์ใหม่</p>
+              <button class="btn btn-secondary" id="forget-code-btn" type="button" hidden>ลืมรหัสในเครื่องนี้</button>
             </div>
             <button class="btn" type="submit">เปิดห้อง</button>
             <p id="form-error" class="error" hidden></p>
