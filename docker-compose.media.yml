@@ -1,0 +1,10 @@
+services:
+  media:
+    build:
+      context: ./media-server
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./media-server/.env
+    mem_limit: 512m
+    restart: unless-stopped

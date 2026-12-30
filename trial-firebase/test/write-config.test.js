@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const script = path.join(root, "scripts/write-config.js");
 const dest = path.join(root, "public/js/firebase-config.js");
+const mediaDest = path.join(root, "public/js/media-config.js");
 
 function run(env) {
   return spawnSync(process.execPath, [script], {
@@ -41,6 +42,8 @@ test("emulator build still writes localhost config", () => {
   const source = readFileSync(dest, "utf8");
   assert.match(source, /127\.0\.0\.1:9000/);
   assert.match(source, /"useEmulator": true/);
+  const media = readFileSync(mediaDest, "utf8");
+  assert.match(media, /"serverUrl":/);
 });
 
 test("production build writes regional database URL from env", () => {

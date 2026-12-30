@@ -6,4 +6,6 @@ data/
 *.log
 .DS_Store
 .venv/
+media-server/.env
+trial-firebase/public/js/media-config.js
 

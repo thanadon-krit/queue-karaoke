@@ -33,6 +33,7 @@
    - `FIREBASE_DATABASE_URL`
    - `FIREBASE_PROJECT_ID`
    - `FIREBASE_APP_ID`
+   - `MEDIA_SERVER_URL` ถ้ามีเซิร์ฟเวอร์สื่อแล้ว เช่น `https://karaoke-media.example`
 6. ถ้าการค้นหาถูก YouTube บล็อก ให้เพิ่ม `YOUTUBE_API_KEY` ในตัวแปรแวดล้อมของ Netlify เท่านั้น
 7. ใน Firebase Authentication ให้เพิ่มโดเมนของ Netlify เป็นโดเมนที่อนุญาต
 

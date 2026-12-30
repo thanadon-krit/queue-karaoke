@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dest = path.join(root, "public/js/firebase-config.js");
+const mediaDest = path.join(root, "public/js/media-config.js");
 
 const PRODUCTION_KEYS = [
   "FIREBASE_API_KEY",
@@ -53,4 +54,10 @@ const config = useEmulator
 
 const source = `export const firebaseConfig = ${JSON.stringify(config, null, 2)};\n`;
 await writeFile(dest, source, "utf8");
+const mediaUrl = String(process.env.MEDIA_SERVER_URL || "").trim().replace(/\/$/, "");
+await writeFile(
+  mediaDest,
+  `export const mediaConfig = ${JSON.stringify({ serverUrl: mediaUrl }, null, 2)};\n`,
+  "utf8",
+);
 console.log(useEmulator ? "เขียนค่า Firebase สำหรับอีมูเลเตอร์แล้ว" : "เขียนค่า Firebase จากตัวแปรแวดล้อมแล้ว");

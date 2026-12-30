@@ -31,11 +31,20 @@ import {
   updateSettings,
   watchRoom,
 } from "./rooms.js";
+import {
+  ensureMediaSession,
+  markMediaUnavailable,
+  mediaMatch,
+  mediaServerConfigured,
+  mediaStreamUrl,
+  wakeMediaServer,
+} from "./media.js";
 
 $("#footer").innerHTML = footerHtml();
 
 const roomId = roomIdFromPath();
 const joinUrl = `${location.origin}/r/${roomId}`;
+const videoEl = $("#player-video");
 
 let currentSongId = null;
 let latestState = null;
@@ -51,11 +60,27 @@ let playWatchTimer = null;
 let lyricsSongId = null;
 let lyrics = { status: "missing", synced: [], plain: "" };
 let lyricsHidden = hostLyricsHidden();
+let playbackMode = "youtube";
+let vocalsOn = false;
+let activeVideoId = null;
+let mediaTicket = "";
+let switchingVocal = false;
 
 $("#join-url").textContent = joinUrl;
 
 function setNotice(text) {
   const el = $("#notice");
+  if (!text) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = text;
+}
+
+function setServerStatus(text) {
+  const el = $("#server-status");
   if (!text) {
     el.hidden = true;
     el.textContent = "";
@@ -75,6 +100,10 @@ function renderLimits(limit) {
     .join("");
 }
 
+function usingMedia() {
+  return playbackMode === "media" && Boolean(mediaTicket);
+}
+
 function applyState(state) {
   latestState = state;
   $("#room-label").textContent = `${state.name} · ${state.id}`;
@@ -91,10 +120,20 @@ function applyState(state) {
     setThumb($("#now-thumb"), state.current);
     $("#media-status").textContent = embedBlocked
       ? "คลิปนี้ไม่อนุญาตให้เล่นในเว็บอื่น กดข้ามเพลงเพื่อไปเพลงถัดไป"
-      : "เล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา";
-    $("#player-empty").hidden = !embedBlocked;
-    if (embedBlocked) {
+      : usingMedia()
+        ? vocalsOn
+          ? "เล่นเพลงต้นฉบับผ่านเซิร์ฟเวอร์ ไม่มีโฆษณาคั่น"
+          : "เล่นคาราโอเกะผ่านเซิร์ฟเวอร์ ไม่มีโฆษณาคั่น"
+        : "เล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา";
+    $("#player-empty").hidden = usingMedia() ? !videoEl.paused && Boolean(activeVideoId) : !embedBlocked;
+    if (!state.playbackStarted || !unlocked) {
+      $("#player-empty").hidden = false;
+      $("#player-empty").textContent = "กดเล่นเพื่อเริ่มเพลง";
+    } else if (embedBlocked && !usingMedia()) {
+      $("#player-empty").hidden = false;
       $("#player-empty").textContent = "คลิปนี้ไม่อนุญาตให้ฝังในหน้านี้ กดข้ามเพลงได้";
+    } else if (usingMedia()) {
+      $("#player-empty").hidden = true;
     }
   } else {
     embedBlocked = false;
@@ -108,6 +147,7 @@ function applyState(state) {
   }
 
   updatePlayButton(state);
+  updateVocalButton(state);
   syncPlayer(state);
   loadHostLyrics(state.current);
   renderHostLyrics();
@@ -139,6 +179,14 @@ function updatePlayButton(state) {
   $("#play-hint").hidden = true;
 }
 
+function updateVocalButton(state) {
+  const button = $("#vocal-btn");
+  const show = Boolean(usingMedia() && state?.current && isHost);
+  button.hidden = !show;
+  button.disabled = switchingVocal || !show;
+  button.textContent = vocalsOn ? "ปิดเสียงร้อง" : "เปิดเสียงร้อง";
+}
+
 function loadYouTubeApi() {
   if (window.YT?.Player) return Promise.resolve();
   return new Promise((resolve) => {
@@ -166,16 +214,16 @@ async function ensurePlayer() {
     events: {
       onReady: () => {
         playerReady = true;
-        if (pendingVideoId) cueOrLoad(pendingVideoId, unlocked && latestState?.playbackStarted);
+        if (pendingVideoId && !usingMedia()) cueOrLoad(pendingVideoId, unlocked && latestState?.playbackStarted);
       },
       onStateChange: (event) => {
         if (event.data === window.YT.PlayerState.PLAYING) clearPlayWatch();
-        if (event.data === window.YT.PlayerState.ENDED && latestState?.current) {
+        if (event.data === window.YT.PlayerState.ENDED && latestState?.current && !usingMedia()) {
           advanceEnded(latestState.current.id);
         }
       },
       onError: (event) => {
-        if ([101, 150, 100, 2, 5].includes(event.data) && latestState?.current) {
+        if ([101, 150, 100, 2, 5].includes(event.data) && latestState?.current && !usingMedia()) {
           embedBlocked = true;
           $("#player-empty").hidden = false;
           $("#player-empty").textContent =
@@ -200,12 +248,24 @@ function watchPlaybackStart(videoId) {
   clearPlayWatch();
   playWatchTimer = setTimeout(() => {
     playWatchTimer = null;
-    if (!latestState?.current || latestState.current.videoId !== videoId || embedBlocked) return;
+    if (!latestState?.current || latestState.current.videoId !== videoId || embedBlocked || usingMedia()) return;
     const status = playerReady && player?.getPlayerState ? player.getPlayerState() : -1;
     if (status === window.YT?.PlayerState?.PLAYING || status === window.YT?.PlayerState?.BUFFERING) return;
     $("#media-status").textContent = "ตัวเล่น YouTube ยังไม่เริ่มเล่น กดข้ามเพลงได้ หรือเปิดคลิปบน YouTube";
     setNotice("ถ้าคลิปนี้เล่นในหน้านี้ไม่ได้ ให้กดข้ามเพลง");
   }, 8000);
+}
+
+function showYoutubePlayer() {
+  $("#player").hidden = false;
+  videoEl.hidden = true;
+  videoEl.pause();
+}
+
+function showMediaPlayer() {
+  $("#player").hidden = true;
+  videoEl.hidden = false;
+  if (playerReady && player?.stopVideo) player.stopVideo();
 }
 
 function cueOrLoad(videoId, autoplay) {
@@ -215,6 +275,7 @@ function cueOrLoad(videoId, autoplay) {
   }
   pendingVideoId = null;
   embedBlocked = false;
+  showYoutubePlayer();
   if (autoplay) {
     player.loadVideoById(videoId);
     watchPlaybackStart(videoId);
@@ -223,20 +284,90 @@ function cueOrLoad(videoId, autoplay) {
   }
 }
 
+async function playMedia(videoId, { startAt = 0, autoplay = false } = {}) {
+  const session = await ensureMediaSession(roomId);
+  mediaTicket = session.ticket;
+  playbackMode = "media";
+  activeVideoId = videoId;
+  showMediaPlayer();
+  videoEl.src = mediaStreamUrl(videoId, roomId, mediaTicket, startAt);
+  if (startAt > 0.4) {
+    const seek = () => {
+      if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+        videoEl.currentTime = Math.min(startAt, Math.max(0, videoEl.duration - 0.25));
+      } else {
+        videoEl.currentTime = startAt;
+      }
+    };
+    videoEl.addEventListener("loadedmetadata", seek, { once: true });
+  }
+  if (autoplay) {
+    try {
+      await videoEl.play();
+      $("#player-empty").hidden = true;
+    } catch {
+      $("#play-hint").hidden = false;
+      $("#play-hint").textContent = "กดเล่นต่อเพื่อให้เพลงเดินต่อบนจอนี้";
+    }
+  }
+  watchMediaStart(videoId);
+}
+
+function watchMediaStart(videoId) {
+  clearPlayWatch();
+  playWatchTimer = setTimeout(() => {
+    playWatchTimer = null;
+    if (!usingMedia() || activeVideoId !== videoId) return;
+    if (videoEl.readyState >= 2 && videoEl.currentTime > 0) return;
+    fallbackToYoutube("เล่นผ่านเซิร์ฟเวอร์ไม่สำเร็จ หรือ YouTube บล็อกไอพีของเซิร์ฟเวอร์");
+  }, 8000);
+}
+
+async function fallbackToYoutube(reason) {
+  markMediaUnavailable();
+  playbackMode = "youtube";
+  mediaTicket = "";
+  unlocked = false;
+  setServerStatus(reason || "เซิร์ฟเวอร์สื่อใช้ไม่ได้ จึงเล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา");
+  $("#vocal-btn").hidden = true;
+  await ensurePlayer();
+  if (latestState?.current) {
+    cueOrLoad(latestState.current.videoId, false);
+    updatePlayButton(latestState);
+  }
+}
+
 function syncPlayer(state) {
   if (!state.current) {
     currentSongId = null;
+    activeVideoId = null;
+    vocalsOn = false;
     if (playerReady && player?.stopVideo) player.stopVideo();
+    videoEl.pause();
+    videoEl.removeAttribute("src");
     return;
   }
   if (currentSongId !== state.current.id) {
     currentSongId = state.current.id;
     embedBlocked = false;
-    cueOrLoad(state.current.videoId, Boolean(state.playbackStarted && unlocked));
-  } else if (state.playbackStarted && unlocked && playerReady && player?.getPlayerState) {
-    const status = player.getPlayerState();
-    if (status === window.YT.PlayerState.CUED || status === window.YT.PlayerState.UNSTARTED) {
-      player.playVideo();
+    vocalsOn = false;
+    activeVideoId = state.current.videoId;
+    const autoplay = Boolean(state.playbackStarted && unlocked);
+    if (usingMedia() || playbackMode === "media") {
+      playMedia(state.current.videoId, { autoplay }).catch((error) => {
+        fallbackToYoutube(error.message);
+      });
+    } else {
+      cueOrLoad(state.current.videoId, autoplay);
+    }
+  } else if (state.playbackStarted && unlocked) {
+    if (usingMedia() && videoEl.paused && videoEl.src) {
+      videoEl.play().catch(() => undefined);
+    } else if (!usingMedia() && playerReady && player?.getPlayerState) {
+      const status = player.getPlayerState();
+      if (status === window.YT.PlayerState.CUED || status === window.YT.PlayerState.UNSTARTED) {
+        player.playVideo();
+      }
     }
   }
 }
@@ -275,6 +406,7 @@ async function loadHostLyrics(song) {
 }
 
 function hostPlaybackTime() {
+  if (usingMedia()) return videoEl.currentTime || 0;
   if (playerReady && player?.getCurrentTime) return player.getCurrentTime() || 0;
   return 0;
 }
@@ -342,10 +474,47 @@ function makeQr() {
   $("#qr").src = `/api/qr?room=${encodeURIComponent(roomId)}&origin=${encodeURIComponent(location.origin)}`;
 }
 
+async function prepareMedia() {
+  if (!mediaServerConfigured()) {
+    playbackMode = "youtube";
+    setServerStatus("ยังไม่ได้ตั้งเซิร์ฟเวอร์สื่อ จึงเล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา");
+    return;
+  }
+  $("#player-empty").hidden = false;
+  $("#player-empty").textContent = "กำลังปลุกเซิร์ฟเวอร์…";
+  const awake = await wakeMediaServer({
+    onStatus: (text) => {
+      setServerStatus(text);
+      $("#player-empty").hidden = false;
+      $("#player-empty").textContent = text;
+    },
+  });
+  if (!awake) {
+    playbackMode = "youtube";
+    setServerStatus("ปลุกเซิร์ฟเวอร์ไม่สำเร็จ จึงเล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา");
+    return;
+  }
+  try {
+    const session = await ensureMediaSession(roomId);
+    mediaTicket = session.ticket;
+    playbackMode = "media";
+    setServerStatus("เซิร์ฟเวอร์สื่อตอบแล้ว จะลองเล่นในแอปก่อน ถ้า YouTube บล็อกจะกลับไปใช้ตัวเล่น YouTube");
+  } catch (error) {
+    playbackMode = "youtube";
+    setServerStatus(`${error.message} จึงเล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา`);
+  }
+}
+
 async function boot() {
+  if (mediaServerConfigured()) {
+    $("#player-empty").hidden = false;
+    $("#player-empty").textContent = "กำลังปลุกเซิร์ฟเวอร์…";
+    setServerStatus("กำลังปลุกเซิร์ฟเวอร์…");
+  }
   await ensureAuth();
   await makeQr();
-  await ensurePlayer();
+  await prepareMedia();
+  if (playbackMode !== "media") await ensurePlayer();
   const room = await loadRoom(roomId);
   isHost = room.hostUid === currentUid();
   if (!isHost) {
@@ -355,6 +524,7 @@ async function boot() {
     $("#manage-btn").disabled = true;
     $("#close-room-btn").disabled = true;
     $("#save-queue-btn").disabled = true;
+    $("#vocal-btn").disabled = true;
   }
   renderHostLyrics();
   renderSavedQueues();
@@ -376,9 +546,8 @@ async function startOrResume() {
       await startPlayback(roomId);
     }
     if (latestState?.current) {
-      cueOrLoad(latestState.current.videoId, true);
-    } else if (playerReady && latestState?.queue[0]) {
-      // Wait for promoteIfIdle to set current, then the watcher will load it.
+      if (usingMedia()) await playMedia(activeVideoId || latestState.current.videoId, { autoplay: true });
+      else cueOrLoad(latestState.current.videoId, true);
     }
     if (latestState) updatePlayButton(latestState);
   } catch (error) {
@@ -388,6 +557,41 @@ async function startOrResume() {
 
 $("#play-btn").addEventListener("click", () => {
   startOrResume();
+});
+
+$("#vocal-btn").addEventListener("click", async () => {
+  if (!isHost || !usingMedia() || !latestState?.current || switchingVocal) return;
+  switchingVocal = true;
+  updateVocalButton(latestState);
+  const at = hostPlaybackTime();
+  const want = vocalsOn ? "karaoke" : "original";
+  setServerStatus(want === "original" ? "กำลังหาเพลงต้นฉบับ…" : "กำลังหาคลิปคาราโอเกะ…");
+  try {
+    const match = await mediaMatch(latestState.current.videoId, roomId, want, latestState.current);
+    vocalsOn = want === "original";
+    await playMedia(match.videoId, { startAt: at, autoplay: true });
+    setServerStatus(
+      `สลับเป็น${vocalsOn ? "เพลงต้นฉบับ" : "คาราโอเกะ"}แล้ว จังหวะอาจเพี้ยนจากคลิปเดิมเล็กน้อย`,
+    );
+    $("#media-status").textContent = vocalsOn
+      ? "เล่นเพลงต้นฉบับผ่านเซิร์ฟเวอร์ ไม่มีโฆษณาคั่น"
+      : "เล่นคาราโอเกะผ่านเซิร์ฟเวอร์ ไม่มีโฆษณาคั่น";
+  } catch (error) {
+    setNotice(error.message);
+    setServerStatus("สลับเสียงร้องไม่สำเร็จ ยังเล่นคลิปเดิมต่อ");
+  } finally {
+    switchingVocal = false;
+    if (latestState) updateVocalButton(latestState);
+  }
+});
+
+videoEl.addEventListener("ended", () => {
+  if (usingMedia() && latestState?.current) advanceEnded(latestState.current.id);
+});
+
+videoEl.addEventListener("error", () => {
+  if (!usingMedia() || !latestState?.current) return;
+  fallbackToYoutube("เล่นผ่านเซิร์ฟเวอร์ไม่สำเร็จ หรือ YouTube บล็อกไอพีของเซิร์ฟเวอร์");
 });
 
 $("#skip-btn").addEventListener("click", async () => {
@@ -496,7 +700,16 @@ $("#close-room-btn").addEventListener("click", async () => {
 
 setInterval(() => {
   renderHostLyrics();
-  if (!isHost || !latestState?.current || !playerReady || !player?.getCurrentTime) return;
+  if (!isHost || !latestState?.current) return;
+  if (usingMedia()) {
+    publishPlayback(roomId, {
+      songId: latestState.current.id,
+      currentTime: videoEl.currentTime || 0,
+      playing: !videoEl.paused && !videoEl.ended,
+    }).catch(() => undefined);
+    return;
+  }
+  if (!playerReady || !player?.getCurrentTime) return;
   const status = player.getPlayerState?.();
   publishPlayback(roomId, {
     songId: latestState.current.id,

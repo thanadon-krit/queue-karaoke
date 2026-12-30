@@ -4,6 +4,7 @@ firebase-debug.log
 database-debug.log
 ui-debug.log
 public/js/firebase-config.js
+public/js/media-config.js
 .env
 .env.*
 !.env.example

@@ -11,6 +11,7 @@ import {
   extractVideoId,
 } from "./shared.js";
 import { addSong, ensureAuth, joinRoom, loadRoom, watchRoom, currentUid } from "./rooms.js";
+import { mediaSearch, mediaServerConfigured, mediaVideo, wakeMediaServer } from "./media.js";
 import {
   isFavorite,
   libraryAddLabel,
@@ -170,6 +171,35 @@ function renderLibrary() {
   });
 }
 
+async function searchKaraoke(query) {
+  if (mediaServerConfigured()) {
+    try {
+      const awake = await wakeMediaServer({
+        onStatus: (text) => {
+          const el = $("#guest-server-status");
+          el.hidden = false;
+          el.textContent = text;
+        },
+      });
+      if (awake) {
+        const data = await mediaSearch(query, roomId);
+        const status = $("#guest-server-status");
+        status.hidden = false;
+        status.textContent = "ค้นผ่านเซิร์ฟเวอร์สื่อแล้ว";
+        return data;
+      }
+      const status = $("#guest-server-status");
+      status.hidden = false;
+      status.textContent = "เซิร์ฟเวอร์สื่อไม่พร้อม จึงค้นผ่านเว็บตามเดิม";
+    } catch {
+      const status = $("#guest-server-status");
+      status.hidden = false;
+      status.textContent = "เซิร์ฟเวอร์สื่อใช้ค้นไม่ได้ จึงค้นผ่านเว็บตามเดิม";
+    }
+  }
+  return api(`/api/search?q=${encodeURIComponent(query)}`);
+}
+
 async function loadRecommendations() {
   if (recommendationsLoaded) return;
   recommendationsLoaded = true;
@@ -180,7 +210,7 @@ async function loadRecommendations() {
   const songs = [];
   for (const seed of seeds) {
     try {
-      const data = await api(`/api/search?q=${encodeURIComponent(seed.query)}`);
+      const data = await searchKaraoke(seed.query);
       const next = pickRecommendations(data.results || [], {
         blockedTitles: [...blockedRecommendationContext().blockedTitles, ...songs.map((song) => song.title)],
         blockedVideoIds: [...blockedRecommendationContext().blockedVideoIds, ...songs.map((song) => song.videoId)],
@@ -306,7 +336,7 @@ async function queueSong(meta) {
     await addSong(roomId, meta);
     rememberHistory(meta);
     $("#add-ok").hidden = false;
-    $("#add-ok").textContent = "เพิ่มเพลงเข้าคิวแล้ว";
+    $("#add-ok").textContent = `เพิ่มแล้ว · ${meta.title}`;
     markAddedButtons();
     renderLibrary();
   } catch (error) {
@@ -359,7 +389,7 @@ $("#search-form").addEventListener("submit", async (event) => {
   searching = true;
   if (latestState) applyState(latestState);
   try {
-    const data = await api(`/api/search?q=${encodeURIComponent(query)}`);
+    const data = await searchKaraoke(query);
     renderResults(data.results || []);
   } catch (error) {
     showError("#search-error", error.message);
@@ -418,7 +448,13 @@ $("#add-form").addEventListener("submit", async (event) => {
     return;
   }
   try {
-    const meta = await api(`/api/video?v=${encodeURIComponent(videoId)}`);
+    let meta;
+    try {
+      if (mediaServerConfigured() && (await wakeMediaServer())) meta = await mediaVideo(videoId, roomId);
+    } catch {
+      meta = null;
+    }
+    if (!meta) meta = await api(`/api/video?v=${encodeURIComponent(videoId)}`);
     await queueSong(meta);
     $("#song-url").value = "";
   } catch (error) {

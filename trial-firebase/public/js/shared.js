@@ -121,7 +121,7 @@ export function renderQueue(list, queue, { manage = false, mineUid = "" } = {}) 
 }
 
 export function footerHtml() {
-  return `แนวคิดจากโปรเจกต์ <a href="https://github.com/Tonwalter888/WaterMusic" rel="noopener noreferrer">WaterMusic</a> ของ Tonwalter888 · รุ่นทดลองเล่นผ่านตัวเล่น YouTube ซึ่งอาจมีโฆษณา · ค้นหาผ่านฟังก์ชันของเว็บโดยไม่เปิดเผยคีย์`;
+  return `แนวคิดจากโปรเจกต์ <a href="https://github.com/Tonwalter888/WaterMusic" rel="noopener noreferrer">WaterMusic</a> ของ Tonwalter888 · เล่นผ่านเซิร์ฟเวอร์สื่อเมื่อพร้อม ถ้าไม่พร้อมจะใช้ตัวเล่น YouTube ซึ่งอาจมีโฆษณา`;
 }
 
 export function extractVideoId(input) {

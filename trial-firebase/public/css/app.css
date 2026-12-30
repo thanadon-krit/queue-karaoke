@@ -360,6 +360,11 @@ a:focus-visible {
   background: #000;
 }
 
+.player-video[hidden],
+#player[hidden] {
+  display: none;
+}
+
 .lyrics-layer {
   position: absolute;
   left: 0;
@@ -744,6 +749,15 @@ a:focus-visible {
   background: var(--accent-soft);
   color: var(--accent-ink);
   border-color: var(--accent);
+}
+
+.add-ok {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 .filter-row {

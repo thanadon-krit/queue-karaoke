@@ -1,0 +1,14 @@
+{
+  "name": "kue-rong-media",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Light yt-dlp search and stream proxy for คิวร้อง.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  }
+}

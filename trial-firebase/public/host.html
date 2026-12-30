@@ -29,6 +29,7 @@
         <section class="stage">
           <div class="player-frame">
             <div id="player"></div>
+            <video id="player-video" class="player-video" playsinline hidden></video>
             <div class="player-empty" id="player-empty">ยังไม่มีเพลงที่กำลังเล่น</div>
           </div>
           <div class="host-lyrics" id="host-lyrics">
@@ -50,11 +51,13 @@
               <p class="song-meta" id="now-meta"></p>
               <p class="notice" id="notice" hidden></p>
               <p class="hint" id="media-status"></p>
+              <p class="hint" id="server-status" hidden></p>
               <div class="btn-row play-actions">
                 <button class="btn" id="play-btn" type="button">
                   <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                   เล่น
                 </button>
+                <button class="btn btn-secondary" id="vocal-btn" type="button" hidden>เปิดเสียงร้อง</button>
                 <button class="btn btn-secondary" id="skip-btn" type="button">
                   <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5v14l9-7-9-7zm10 0v14"/></svg>
                   ข้ามเพลง
