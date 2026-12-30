@@ -1,5 +1,9 @@
 const VIDEO_ID = /^[a-zA-Z0-9_-]{11}$/;
 
+export function isYoutubeVideoId(value) {
+  return VIDEO_ID.test(String(value || ""));
+}
+
 export function extractVideoId(input) {
   if (typeof input !== "string") return null;
   const raw = input.trim();

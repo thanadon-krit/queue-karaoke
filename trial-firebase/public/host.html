@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#e4f0f7" />
+    <title>จอหลัก · คิวร้อง</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/app.css" />
+  </head>
+  <body class="host-page">
+    <div class="page">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </span>
+          คิวร้อง
+        </a>
+        <span class="topbar-meta" id="room-label">กำลังโหลดห้อง</span>
+      </header>
+      <section class="home-card room-missing" id="room-missing" hidden>
+        <h1>ไม่พบห้องนี้</h1>
+        <p class="lead">ห้องนี้อาจถูกปิดแล้ว หรือลิงก์ไม่ถูกต้อง</p>
+        <a class="btn" href="/">กลับหน้าแรก</a>
+      </section>
+      <main class="host-shell" id="host-shell">
+        <section class="stage">
+          <div class="player-frame">
+            <div id="player"></div>
+            <div class="player-empty" id="player-empty">ยังไม่มีเพลงที่กำลังเล่น</div>
+          </div>
+          <div class="host-lyrics" id="host-lyrics">
+            <div class="status-line">
+              <h2>เนื้อเพลง</h2>
+              <button class="btn btn-secondary" id="lyrics-toggle" type="button">ซ่อนเนื้อเพลง</button>
+            </div>
+            <div id="host-lyrics-body">
+              <p class="host-lyric-now" id="host-lyric-now">ยังไม่มีเพลงที่กำลังเล่น</p>
+              <p class="host-lyric-next" id="host-lyric-next"></p>
+              <p class="hint" id="host-lyric-fallback"></p>
+            </div>
+          </div>
+          <div class="now-playing">
+            <img class="now-thumb is-empty" id="now-thumb" alt="" hidden />
+            <div>
+              <h2>กำลังเล่น</h2>
+              <p class="song-title" id="now-title">รอเพลงแรกในคิว</p>
+              <p class="song-meta" id="now-meta"></p>
+              <p class="notice" id="notice" hidden></p>
+              <p class="hint" id="media-status"></p>
+              <div class="btn-row play-actions">
+                <button class="btn" id="play-btn" type="button">
+                  <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                  เล่น
+                </button>
+                <button class="btn btn-secondary" id="skip-btn" type="button">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5v14l9-7-9-7zm10 0v14"/></svg>
+                  ข้ามเพลง
+                </button>
+                <button class="btn btn-secondary" id="manage-btn" type="button">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h13"/></svg>
+                  <span>จัดการห้อง</span>
+                </button>
+              </div>
+              <p class="hint play-hint" id="play-hint">กดเล่นหนึ่งครั้งเมื่อเพลงแรกพร้อม เพลงถัดไปจะเล่นต่อเอง</p>
+            </div>
+          </div>
+        </section>
+        <aside class="side">
+          <div class="side-block">
+            <h2>ให้เพื่อนเข้าห้อง</h2>
+            <div class="qr-box">
+              <img id="qr" alt="คิวอาร์โค้ดสำหรับเข้าห้อง" />
+              <div class="qr-copy">
+                <p class="join-url" id="join-url"></p>
+                <button class="btn btn-secondary" id="copy-btn" type="button">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="1.5"/><path d="M5 15V5h10"/></svg>
+                  <span>คัดลอกลิงก์</span>
+                </button>
+                <button class="btn btn-secondary" id="copy-owner-btn" type="button" hidden>
+                  <span>คัดลอกลิงก์เจ้าของ</span>
+                </button>
+                <p class="hint" id="owner-link-hint" hidden>ลิงก์เจ้าของเก็บรหัสไว้หลังเครื่องหมาย # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์</p>
+              </div>
+            </div>
+          </div>
+          <div class="side-block queue-block">
+            <div class="status-line">
+              <h2>คิวถัดไป</h2>
+              <span id="queue-count">0 เพลง</span>
+            </div>
+            <ol class="queue" id="queue"></ol>
+          </div>
+          <div class="side-block manage" id="manage-panel">
+            <h2>จัดการห้อง</h2>
+            <p class="hint">ใช้ได้เฉพาะจอหลักของห้องนี้</p>
+            <div class="stack manage-stack">
+              <div>
+                <label>จำกัดเพลงต่อคน</label>
+                <div class="limit-row" id="limit-row"></div>
+              </div>
+              <button class="btn btn-secondary" id="accept-btn" type="button">หยุดรับเพลงชั่วคราว</button>
+              <button class="btn btn-secondary" id="save-queue-btn" type="button">บันทึกคิวนี้</button>
+              <div id="saved-queues" class="saved-queues"></div>
+              <p id="restore-status" class="hint" hidden></p>
+              <button class="btn btn-secondary" id="close-room-btn" type="button">ปิดห้องนี้</button>
+              <p class="hint">เลื่อนลำดับหรือลบเพลงได้จากปุ่มข้างรายการคิว คิวที่บันทึกเก็บในเครื่องนี้ และใช้ต่อในห้องใหม่ได้</p>
+            </div>
+          </div>
+        </aside>
+      </main>
+      <footer class="footer" id="footer"></footer>
+    </div>
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script type="module" src="/js/host.js"></script>
+  </body>
+</html>

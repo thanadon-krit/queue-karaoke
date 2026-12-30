@@ -1,19 +1,21 @@
 {
   "name": "kue-rong",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Online Thai karaoke rooms: TV queue, phone join by QR, YouTube playback.",
+  "description": "Personal Thai karaoke site: in-app YouTube search, ad-free player, QR queue.",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "start": "node server/index.js",
+    "start:local": "node scripts/start-local.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "youtubei.js": "^18.3.0"
   }
 }
